@@ -998,7 +998,8 @@ class StripService : Service() {
         .coerceIn(minTick(), maxOf(minTick(), screenW()))
 
     private fun fitPages() {
-        val hgt = minOf(dp(330), screenH() - dp(150))
+        val hgt = minOf(dp(302), screenH() - dp(150))
+        pagerRef?.let { pg -> val p = pg.layoutParams; if (p != null && p.height != hgt) { p.height = hgt; pg.layoutParams = p } }
         for (sc in listOf(pageScroll, kdeScroll, setScroll)) {
             if (sc == null) continue
             val p = sc.layoutParams
@@ -3164,7 +3165,7 @@ class StripService : Service() {
             tabs.addView(t, LinearLayout.LayoutParams(0, dp(30), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
         }
         pager.addView(middle, android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         val sv = android.widget.ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -3188,9 +3189,10 @@ class StripService : Service() {
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, dp(300)))
         pager.onPage = { p -> markTabs(p); dnsRefresh(); settingsSync(); arm() }
         pager.go(0)
-        wide.addView(tabs, LinearLayout.LayoutParams(dp(312), LinearLayout.LayoutParams.WRAP_CONTENT))
-        wide.addView(pager, LinearLayout.LayoutParams(dp(312), LinearLayout.LayoutParams.WRAP_CONTENT))
-        wide.addView(seek, LinearLayout.LayoutParams(dp(312), dp(36)))
+        val winW = minOf(dp(360), screenW() - dp(16))
+        wide.addView(tabs, LinearLayout.LayoutParams(winW, LinearLayout.LayoutParams.WRAP_CONTENT))
+        wide.addView(pager, LinearLayout.LayoutParams(winW, dp(302)))
+        wide.addView(seek, LinearLayout.LayoutParams(winW, dp(36)))
         root.addView(wide)
 
         panel = LinearLayout(this).apply {
