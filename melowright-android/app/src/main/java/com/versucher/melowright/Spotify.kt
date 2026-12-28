@@ -287,7 +287,7 @@ object Spotify {
 
     data class Item(val name: String, val sub: String, val uri: String, val id: String,
                     val mine: Boolean = false, val total: Int = 0)
-    data class Source(val name: String, val context: String?, val tracks: List<Item>, val current: String, val kind: String = "", val owner: String = "")
+    data class Source(val name: String, val context: String?, val tracks: List<Item>, val current: String, val kind: String = "", val owner: String = "", val next: Int = -1, val path: String = "", val total: Int = 0)
     data class State(val playing: Boolean, val title: String, val artist: String, val uri: String,
                      val shuffle: Boolean, val repeat: String, val liked: Boolean,
                      val volume: Int = -1, val pos: Long = 0, val dur: Long = 0, val at: Long = 0)
@@ -449,7 +449,47 @@ object Spotify {
         }
     }
 
-    fun source(c: Context): Source? {
+    private fun chunk(c: Context, path: String, offset: Int): Pair<List<Item>, Int>? = cached("ch$path@$offset") {
+        val r = call(c, "GET", "$path?limit=50&offset=$offset")
+        if (r == null || r.first != 200) { lg("chunk $path@$offset -> ${r?.first}"); null } else {
+            val j = JSONObject(r.second)
+            val a = j.getJSONArray("items")
+            val out = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { w ->
+                val o = w.optJSONObject("item") ?: w.optJSONObject("track") ?: w
+                if (o.optString("uri").isNotEmpty()) track(o) else null
+            }
+            val n = offset + a.length()
+            Pair(out, if (a.length() == 0 || n >= j.optInt("total")) -1 else n)
+        }
+    }
+
+    fun playlistChunk(c: Context, id: String, offset: Int) = chunk(c, "/playlists/$id/items", offset)
+
+    fun moreChunk(c: Context, path: String, offset: Int) = chunk(c, path, offset)
+
+    fun albumChunk(c: Context, id: String, offset: Int) = chunk(c, "/albums/$id/tracks", offset)
+
+    fun playlistsChunk(c: Context, offset: Int): Pair<List<Item>, Int>? = cached("plch$offset") {
+        val mine: String = cached("me") {
+            call(c, "GET", "/me")?.takeIf { it.first == 200 }?.let { JSONObject(it.second).optString("id") }
+        } ?: ""
+        val r = call(c, "GET", "/me/playlists?limit=50&offset=$offset")
+        if (r == null || r.first != 200) { lg("playlists@$offset -> ${r?.first}"); null } else {
+            val j = JSONObject(r.second)
+            val a = j.getJSONArray("items")
+            val out = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
+                Item(it.optString("name"),
+                    it.optJSONObject("owner")?.optString("display_name") ?: "",
+                    it.optString("uri"), it.optString("id"),
+                    mine.isEmpty() || it.optJSONObject("owner")?.optString("id") == mine || it.optBoolean("collaborative"),
+                    (it.optJSONObject("items") ?: it.optJSONObject("tracks"))?.optInt("total") ?: 0)
+            }
+            val n = offset + a.length()
+            Pair(out, if (a.length() == 0 || n >= j.optInt("total")) -1 else n)
+        }
+    }
+
+    fun source(c: Context, lazy: Boolean = false): Source? {
         val r = call(c, "GET", "/me/player") ?: return null
         if (r.first == 204) return Source("Nothing playing", null, emptyList(), "")
         if (r.first != 200) return null
@@ -463,30 +503,42 @@ object Spotify {
         var kind = ""
         var owner = ""
         var context: String? = uri
+        var path = ""
+        var total = 0
+        var nx = -1
+        fun head(p: String): List<Item>? {
+            if (!lazy) return pages(c, p)
+            path = p
+            val h = chunk(c, p, 0)
+            nx = h?.second ?: -1
+            return h?.first
+        }
         val list = when (type) {
             "playlist" -> {
-                val nb = cached("pl2$id") {
+                val nb = cached("pl3$id") {
                     call(c, "GET", "/playlists/$id")?.takeIf { it.first == 200 }
                         ?.let { r2 ->
                             val o = JSONObject(r2.second)
-                            o.optString("name") + "\u0001" + (o.optJSONObject("owner")?.let { w -> w.optString("display_name").ifEmpty { w.optString("id") } } ?: "")
+                            o.optString("name") + "\u0001" + (o.optJSONObject("owner")?.let { w -> w.optString("display_name").ifEmpty { w.optString("id") } } ?: "") + "\u0001" + ((o.optJSONObject("items") ?: o.optJSONObject("tracks"))?.optInt("total") ?: 0)
                         }
                 } ?: ""
                 name = nb.substringBefore('\u0001')
-                owner = nb.substringAfter('\u0001', "")
+                owner = nb.substringAfter('\u0001', "").substringBefore('\u0001')
+                total = nb.substringAfterLast('\u0001').toIntOrNull() ?: 0
                 kind = "playlist"
-                pages(c, "/playlists/$id/items")
+                head("/playlists/$id/items")
             }
             "album" -> {
                 name = j.optJSONObject("item")?.optJSONObject("album")?.optString("name") ?: "Album"
                 kind = "album"
+                total = j.optJSONObject("item")?.optJSONObject("album")?.optInt("total_tracks") ?: 0
                 owner = j.optJSONObject("item")?.optJSONObject("album")?.optJSONArray("artists")?.optJSONObject(0)?.optString("name") ?: ""
-                pages(c, "/albums/$id/tracks")
+                head("/albums/$id/tracks")
             }
-            "collection" -> { name = "Liked Songs"; context = null; pages(c, "/me/tracks") }
+            "collection" -> { name = "Liked Songs"; context = null; if (lazy) total = call(c, "GET", "/me/tracks?limit=1")?.takeIf { it.first == 200 }?.let { JSONObject(it.second).optInt("total") } ?: 0; head("/me/tracks") }
             else -> null
         }
-        if (list != null && list.isNotEmpty()) return Source(name, context, list, current, kind, owner)
+        if (list != null && list.isNotEmpty()) return Source(name, context, list, current, kind, owner, nx, path, total)
         val q = call(c, "GET", "/me/player/queue") ?: return null
         if (q.first != 200) return null
         val o = JSONObject(q.second)

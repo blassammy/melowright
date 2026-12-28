@@ -1435,7 +1435,7 @@ class StripService : Service() {
         }
 
         fun trackView(parent: String, title: String, sub: String, rowSub: Boolean, ctx: String?,
-                      load: () -> List<Spotify.Item>?, onBack: () -> Unit) {
+                      load: (Int) -> Pair<List<Spotify.Item>, Int>?, onBack: () -> Unit) {
             enter(parent)
             body.addView(TextView(this).apply {
                 text = "‹  Back"; textSize = fs * 0.92f; asMenu(1); setTextColor(soft)
@@ -1445,29 +1445,62 @@ class StripService : Service() {
             body.addView(hd(title), LinearLayout.LayoutParams(mw, wc))
             body.addView(sb(sub), LinearLayout.LayoutParams(mw, wc))
             val list = vlist()
-            body.addView(scroller(list), LinearLayout.LayoutParams(mw, 0, 1f))
+            val scroll = scroller(list)
+            body.addView(scroll, LinearLayout.LayoutParams(mw, 0, 1f))
             msg(list, "Loading…")
-            bg({ load() }) { res ->
-                if (spView !== box || page != parent) return@bg
-                list.removeAllViews()
-                if (res == null) { msg(list, "Could not load tracks"); return@bg }
-                if (res.isEmpty()) { msg(list, "No tracks"); return@bg }
-                val uris = res.map { it.uri }
-                if (ctx != null) {
-                    row(list, "▶", "Play from start", "", false, false) {
-                        spClose()
-                        val dev = remoteId
-                        bg({ Spotify.playItem(app, "playlist", ctx, dev) }) { done(it) }
+            val items = ArrayList<Spotify.Item>()
+            var shown = 0
+            var next = 0
+            var busy = false
+            var started = false
+            var retryAt = 0L
+            fun more() {
+                if (spView !== box || page != parent || busy) return
+                if (shown < items.size) {
+                    val end = minOf(shown + 10, items.size)
+                    for (i in shown until end) {
+                        val tr = items[i]
+                        row(list, (i + 1).toString(), tr.name, if (rowSub) tr.sub else "", false, false) {
+                            spClose()
+                            val dev = remoteId
+                            val uris = items.map { it.uri }
+                            bg({ Spotify.playFrom(app, ctx, uris, i, dev) }) { done(it) }
+                        }
                     }
+                    shown = end
+                    list.post { if (list.height <= scroll.height) more() }
+                    return
                 }
-                res.forEachIndexed { i, tr ->
-                    row(list, (i + 1).toString(), tr.name, if (rowSub) tr.sub else "", false, false) {
-                        spClose()
-                        val dev = remoteId
-                        bg({ Spotify.playFrom(app, ctx, uris, i, dev) }) { done(it) }
+                if (next < 0 || android.os.SystemClock.elapsedRealtime() < retryAt) return
+                busy = true
+                val offset = next
+                bg({ load(offset) }) { res ->
+                    busy = false
+                    if (spView !== box || page != parent) return@bg
+                    if (res == null) {
+                        retryAt = android.os.SystemClock.elapsedRealtime() + 5000
+                        if (!started) { list.removeAllViews(); msg(list, "Could not load tracks") }
+                        return@bg
                     }
+                    items.addAll(res.first)
+                    next = res.second
+                    if (!started) {
+                        list.removeAllViews()
+                        if (items.isEmpty() && next < 0) { msg(list, "No tracks"); return@bg }
+                        started = true
+                        if (ctx != null) {
+                            row(list, "▶", "Play from start", "", false, false) {
+                                spClose()
+                                val dev = remoteId
+                                bg({ Spotify.playItem(app, "playlist", ctx, dev) }) { done(it) }
+                            }
+                        }
+                    }
+                    list.post { more() }
                 }
             }
+            scroll.setOnScrollChangeListener { _, _, y, _, _ -> if (y + scroll.height >= list.height - dp(120)) more() }
+            more()
         }
 
         fun pageNow() {
@@ -1480,7 +1513,7 @@ class StripService : Service() {
             val scroll = scroller(list)
             body.addView(scroll, LinearLayout.LayoutParams(mw, 0, 1f))
             msg(list, "Loading…")
-            bg({ Spotify.source(app) }) { src ->
+            bg({ Spotify.source(app, true) }) { src ->
                 if (spView !== box || page != "now") return@bg
                 list.removeAllViews()
                 if (src == null) { msg(list, "Can't list this source"); return@bg }
@@ -1490,19 +1523,56 @@ class StripService : Service() {
                     "album" -> if (src.owner.isEmpty()) "Album" else src.owner + "'s album"
                     else -> ""
                 }
-                val cnt = if (src.tracks.isEmpty()) "" else src.tracks.size.toString() + " songs"
+                val count = if (src.path.isEmpty()) src.tracks.size else src.total
+                val cnt = if (count == 0) "" else count.toString() + " songs"
                 sub.text = listOf(kindTxt, cnt).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { " " }
-                val uris = src.tracks.map { it.uri }
                 val subOn = src.kind != "album"
-                src.tracks.forEachIndexed { i, tr ->
-                    row(list, (i + 1).toString(), tr.name, if (subOn) tr.sub else "", tr.uri == src.current, false) {
-                        spClose()
-                        val dev = remoteId
-                        bg({ Spotify.playFrom(app, src.context, uris, i, dev) }) { done(it) }
+                val items = ArrayList(src.tracks)
+                var next = src.next
+                var shown = 0
+                var busy = false
+                var retryAt = 0L
+                if (items.isNotEmpty()) msg(list, "Loading…")
+                fun more() {
+                    if (spView !== box || page != "now" || busy) return
+                    val at = items.indexOfFirst { it.uri == src.current }
+                    val want = if (shown == 0 && at >= 0) at + 10 else shown + 10
+                    val seek = shown == 0 && at < 0
+                    val ahead = src.context == null && items.size < want + 50
+                    if (next >= 0 && items.size < 500 && (seek || ahead || items.size < want) &&
+                        android.os.SystemClock.elapsedRealtime() >= retryAt) {
+                        busy = true
+                        val offset = next
+                        bg({ Spotify.moreChunk(app, src.path, offset) }) { res ->
+                            busy = false
+                            if (spView !== box || page != "now") return@bg
+                            if (res == null) retryAt = android.os.SystemClock.elapsedRealtime() + 5000
+                            else { items.addAll(res.first); next = res.second }
+                            more()
+                        }
+                        return
+                    }
+                    val end = minOf(want, items.size)
+                    if (end <= shown) return
+                    val first = shown == 0
+                    if (first) list.removeAllViews()
+                    for (i in shown until end) {
+                        val tr = items[i]
+                        row(list, (i + 1).toString(), tr.name, if (subOn) tr.sub else "", tr.uri == src.current, false) {
+                            spClose()
+                            val dev = remoteId
+                            val uris = items.map { it.uri }
+                            bg({ Spotify.playFrom(app, src.context, uris, i, dev) }) { done(it) }
+                        }
+                    }
+                    shown = end
+                    list.post {
+                        if (first && at > 0) list.getChildAt(at)?.let { scroll.scrollTo(0, it.top) }
+                        else if (list.height <= scroll.height) more()
                     }
                 }
-                val cur = uris.indexOf(src.current)
-                if (cur > 0) list.post { list.getChildAt(cur)?.let { scroll.scrollTo(0, it.top) } }
+                scroll.setOnScrollChangeListener { _, _, y, _, _ -> if (y + scroll.height >= list.height - dp(120)) more() }
+                more()
             }
         }
 
@@ -1533,24 +1603,65 @@ class StripService : Service() {
             menuBox.visibility = View.GONE
             body.addView(menuBox, LinearLayout.LayoutParams(mw, wc).apply { bottomMargin = dp(4) })
             val list = vlist()
-            body.addView(scroller(list), LinearLayout.LayoutParams(mw, 0, 1f))
-            var plAll: List<Spotify.Item>? = null
-            fun render() {
-                val res = plAll ?: return
-                list.removeAllViews()
-                var shown = res.filter { it.mine == mine }
-                if (mine) {
-                    if (sk == "az") shown = shown.sortedBy { it.name.lowercase() }
-                    else if (sk == "za") shown = shown.sortedByDescending { it.name.lowercase() }
-                }
-                if (shown.isEmpty()) msg(list, "No playlists")
-                shown.forEach { pl ->
-                    row(list, null, pl.name, if (mine) "" else pl.sub, false, true) {
-                        val who = if (mine || pl.sub.isEmpty()) "Playlist" else pl.sub + "'s playlist"
-                        trackView("playlists", pl.name, who, true, pl.uri, { Spotify.playlistTracks(app, pl.id) }, { pagePlaylists(mine) })
+            val scroll = scroller(list)
+            body.addView(scroll, LinearLayout.LayoutParams(mw, 0, 1f))
+            val all = ArrayList<Spotify.Item>()
+            var next = 0
+            var drawn = 0
+            var busy = false
+            var retryAt = 0L
+            fun visible(): List<Spotify.Item> {
+                val s = all.filter { it.mine == mine }
+                return if (mine && sk == "az") s.sortedBy { it.name.lowercase() }
+                    else if (mine && sk == "za") s.sortedByDescending { it.name.lowercase() }
+                    else s
+            }
+            fun more() {
+                if (spView !== box || page != "playlists" || busy) return
+                if (!(mine && sk != "sp") || next < 0) {
+                    val s = visible()
+                    if (drawn < s.size) {
+                        if (drawn == 0) list.removeAllViews()
+                        val end = minOf(drawn + 10, s.size)
+                        for (i in drawn until end) {
+                            val pl = s[i]
+                            row(list, null, pl.name, if (mine) "" else pl.sub, false, true) {
+                                val who = if (mine || pl.sub.isEmpty()) "Playlist" else pl.sub + "'s playlist"
+                                trackView("playlists", pl.name, who, true, pl.uri, { o -> Spotify.playlistChunk(app, pl.id, o) }, { pagePlaylists(mine) })
+                            }
+                        }
+                        drawn = end
+                        list.post { if (list.height <= scroll.height) more() }
+                        return
+                    }
+                    if (next < 0) {
+                        if (s.isEmpty()) { list.removeAllViews(); msg(list, "No playlists") }
+                        return
                     }
                 }
+                if (android.os.SystemClock.elapsedRealtime() < retryAt) return
+                busy = true
+                val offset = next
+                bg({ Spotify.playlistsChunk(app, offset) }) { res ->
+                    busy = false
+                    if (spView !== box || page != "playlists" || !list.isAttachedToWindow) return@bg
+                    if (res == null) {
+                        retryAt = android.os.SystemClock.elapsedRealtime() + 5000
+                        if (drawn == 0) { list.removeAllViews(); msg(list, "Could not load playlists") }
+                        return@bg
+                    }
+                    all.addAll(res.first)
+                    next = res.second
+                    list.post { more() }
+                }
             }
+            fun render() {
+                drawn = 0
+                list.removeAllViews()
+                msg(list, "Loading…")
+                more()
+            }
+            scroll.setOnScrollChangeListener { _, _, y, _, _ -> if (y + scroll.height >= list.height - dp(120)) more() }
             fun markMenu() {
                 for (i in 0 until menuBox.childCount) markPill(menuBox.getChildAt(i) as TextView, sortKeys[i] == sk)
             }
@@ -1572,13 +1683,7 @@ class StripService : Service() {
                 if (menuBox.visibility == View.GONE) { markMenu(); menuBox.visibility = View.VISIBLE }
                 else menuBox.visibility = View.GONE
             }
-            msg(list, "Loading…")
-            bg({ Spotify.playlists(app, false) }) { res ->
-                if (spView !== box || page != "playlists") return@bg
-                if (res == null) { list.removeAllViews(); msg(list, "Could not load playlists"); return@bg }
-                plAll = res
-                render()
-            }
+            render()
         }
 
         fun pageArtist(sel: Int = 0) {
@@ -1617,7 +1722,7 @@ class StripService : Service() {
                         else res.forEach { al ->
                             row(list, null, al.name, al.sub, false, true) {
                                 trackView("artist", al.name, art.name + "'s album", false, al.uri,
-                                    { Spotify.albumTracks(app, al.id) }, { pageArtist(1) })
+                                    { o -> Spotify.albumChunk(app, al.id, o) }, { pageArtist(1) })
                             }
                         }
                     }
