@@ -20,6 +20,7 @@ class StripBox(context: Context, private val wm: WindowManager, private val lp: 
     var onSave: (Int, Int, Int) -> Unit = { _, _, _ -> }
     var lockX: () -> Boolean = { false }
     var protect: () -> Boolean = { false }
+    var scrubbing: () -> Boolean = { false }
     var onTriple: () -> Unit = {}
     var isBtn: (Int, Int) -> Boolean = { _, _ -> false }
 
@@ -79,6 +80,7 @@ class StripBox(context: Context, private val wm: WindowManager, private val lp: 
     }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (!editing && e.actionMasked != MotionEvent.ACTION_DOWN && scrubbing()) return super.dispatchTouchEvent(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 onDown(e.downTime)

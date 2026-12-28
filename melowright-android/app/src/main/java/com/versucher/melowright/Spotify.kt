@@ -337,16 +337,26 @@ object Spotify {
         }
     }
 
+    private fun startOn(c: Context, t: String, device: String?, body: String): Boolean {
+        val id = device ?: phone(t) ?: wakeAndFind(c, t)
+        if (id == null) { lg("no phone device"); return false }
+        var r = call(c, "PUT", "/me/player/play?device_id=" + enc(id), body)
+        lg("start remote=${device != null} -> ${r?.first}")
+        if (r?.first == 404 && device == null) {
+            val pid = wakeAndFind(c, t)
+            if (pid != null) {
+                r = call(c, "PUT", "/me/player/play?device_id=" + enc(pid), body)
+                lg("start retry -> ${r?.first}")
+            }
+        }
+        return ok(r)
+    }
+
     fun playItem(c: Context, type: String, uri: String, device: String?): Boolean {
         val t = access(c) ?: return false
-        var id = device ?: phone(t)
-        if (id == null) {
-            id = wakeAndFind(c, t)
-        }
-        if (id == null) { lg("no phone device"); return false }
         val body = if (type == "track") JSONObject().put("uris", JSONArray().put(uri))
             else JSONObject().put("context_uri", uri)
-        return ok(call(c, "PUT", "/me/player/play?device_id=" + enc(id), body.toString()))
+        return startOn(c, t, device, body.toString())
     }
 
     private val mem = java.util.concurrent.ConcurrentHashMap<String, Any>()
@@ -489,12 +499,10 @@ object Spotify {
 
     fun playFrom(c: Context, context: String?, uris: List<String>, index: Int, device: String?): Boolean {
         val t = access(c) ?: return false
-        val id = device ?: phone(t)
-        if (id == null) { lg("no phone device"); return false }
         val body = if (context != null)
             JSONObject().put("context_uri", context).put("offset", JSONObject().put("uri", uris[index]))
         else JSONObject().put("uris", JSONArray(uris.drop(index).take(50)))
-        return ok(call(c, "PUT", "/me/player/play?device_id=" + enc(id), body.toString()))
+        return startOn(c, t, device, body.toString())
     }
 
     fun setLiked(c: Context, uri: String, on: Boolean): Boolean {

@@ -1019,6 +1019,93 @@ class StripService : Service() {
         }
     }
 
+    private var textDown = false
+    private var textArmed = false
+    private var textMoved = false
+    private var textX = 0f
+    private var textY = 0f
+    private var textFrac = 0f
+    private var textShown = ""
+    private var textSaved: CharSequence = ""
+    private var textClip: android.graphics.drawable.ClipDrawable? = null
+
+    private val textArm = Runnable {
+        textArmed = true
+        tickText.isPressed = false
+        tickText.cancelLongPress()
+        textSaved = tickText.text
+        val (pos, dur) = progress()
+        textFrac = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+        buzz()
+        textShow()
+    }
+
+    private val textLoop: Runnable = object : Runnable {
+        override fun run() {
+            val c = textClip ?: return
+            if (!textArmed) {
+                val (pos, dur) = progress()
+                c.level = if (dur > 0) (pos.toFloat() / dur * 10000).toInt().coerceIn(0, 10000) else 0
+            }
+            h.postDelayed(this, 500)
+        }
+    }
+
+    private fun textShow() {
+        val dur = progress().second
+        textClip?.level = (textFrac * 10000).toInt()
+        textShown = time((textFrac * dur).toLong()) + " / " + time(dur)
+        tickText.text = textShown
+    }
+
+    private fun textBar(on: Boolean) {
+        h.removeCallbacks(textLoop)
+        if (!on) { textClip = null; tickText.background = null; return }
+        fun box(c: Int) = android.graphics.drawable.GradientDrawable().apply { setColor(c); cornerRadius = dp(8).toFloat() }
+        val bar = look()?.bar ?: 0xFF1DB954.toInt()
+        val clip = android.graphics.drawable.ClipDrawable(box((bar and 0x00FFFFFF) or 0x66000000),
+            Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL)
+        textClip = clip
+        tickText.background = android.graphics.drawable.LayerDrawable(
+            arrayOf<android.graphics.drawable.Drawable>(box(0x22FFFFFF), clip))
+        textLoop.run()
+    }
+
+    private fun textScrub() {
+        tickText.setOnTouchListener { v, e ->
+            var used = false
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    textDown = textClip != null && progress().second > 0
+                    textArmed = false; textMoved = false
+                    textX = e.rawX; textY = e.rawY
+                    if (textDown) h.postDelayed(textArm, 1000)
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val slop = dp(12)
+                    if (textArmed) {
+                        if (Math.abs(e.rawX - textX) > slop) textMoved = true
+                        if (textMoved) { textFrac = (e.x / v.width).coerceIn(0f, 1f); textShow() }
+                        used = true
+                    } else if (Math.abs(e.rawX - textX) > slop || Math.abs(e.rawY - textY) > slop) {
+                        h.removeCallbacks(textArm)
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    h.removeCallbacks(textArm)
+                    if (textArmed) {
+                        used = true
+                        textArmed = false
+                        if (textMoved && e.actionMasked == android.view.MotionEvent.ACTION_UP) tickSeek(textFrac, true)
+                        if (tickText.text.toString() == textShown) tickText.text = textSaved
+                    }
+                    textDown = false
+                }
+            }
+            used
+        }
+    }
+
     private fun tickSeek(v: Float, up: Boolean) {
         if (!up) return
         val dur = progress().second
@@ -1658,6 +1745,7 @@ class StripService : Service() {
             left.forEach { tline.addView(it, cell(0)) }
             if (showText) {
                 tickText.setPadding(dp(6), 0, dp(6), 0)
+                textBar(false)
                 tline.addView(tickText, LinearLayout.LayoutParams(0, th, 1f))
             } else tline.addView(View(this), LinearLayout.LayoutParams(0, th, 1f))
             mid.forEachIndexed { i, v -> tline.addView(v, cell(if (i == 0) 0 else gap)) }
@@ -1666,6 +1754,7 @@ class StripService : Service() {
         } else {
             if (showText) {
                 tickText.setPadding(dp(4), 0, dp(4), 0)
+                textBar(true)
                 tline.addView(tickText, LinearLayout.LayoutParams(0, th, 1f))
                 tcol.addView(tline, LinearLayout.LayoutParams(mw, wc))
             }
@@ -1721,6 +1810,7 @@ class StripService : Service() {
             gravity = Gravity.CENTER
         }
         tickText.setOnClickListener { spToggle(false) }
+        textScrub()
         tickText.includeFontPadding = false
         tickText.typeface = face("manrope-bold")
         tickGear.includeFontPadding = false
@@ -1756,7 +1846,8 @@ class StripService : Service() {
             if (open && !sticky) show(false)
         }
         ticker.onBuzz = { buzz() }
-        ticker.protect = { tickBar.dragging }
+        ticker.protect = { tickBar.dragging || textDown }
+        ticker.scrubbing = { textArmed }
         ticker.onTriple = { collapseStrip() }
         ticker.isBtn = { x, y ->
             (leftBtns() + midBtns() + listOf<View>(tickGear, tickBar)).any { v ->
