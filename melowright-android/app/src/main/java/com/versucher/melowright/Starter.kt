@@ -16,7 +16,7 @@ object Starter {
 
     fun ensure(c: Context) {
         val app = c.applicationContext
-        val p = app.getSharedPreferences("p", 0)
+        val p = app.orientedPrefs()
         thread {
             for (n in 1..8) {
                 if (!p.getBoolean("reson", false)) break

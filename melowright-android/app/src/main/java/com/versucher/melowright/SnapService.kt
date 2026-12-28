@@ -51,7 +51,7 @@ class SnapService : AccessibilityService() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun find() {
-        if (!getSharedPreferences("p", MODE_PRIVATE).getBoolean("tsnap", false)) return
+        if (!orientedPrefs().getBoolean("tsnap", false)) return
         val root = rootInActiveWindow ?: return
         if (root.packageName == packageName) return
         val size = Point()

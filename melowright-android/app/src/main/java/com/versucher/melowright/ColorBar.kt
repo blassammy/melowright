@@ -36,7 +36,7 @@ class ColorBar(context: Context, private val name: String) : View(context) {
         p.style = Paint.Style.FILL
         p.color = 0xFFA4A19D.toInt()
         p.typeface = tf
-        p.textSize = menuSp(context.getSharedPreferences("p", 0)) * d
+        p.textSize = menuSp(context.orientedPrefs()) * d
         c.drawText(name, 0f, y + 4 * d, p)
         p.shader = LinearGradient(left, y, right, y, colors, null, Shader.TileMode.CLAMP)
         c.drawRoundRect(left, y - 4 * d, right, y + 4 * d, 4 * d, 4 * d, p)

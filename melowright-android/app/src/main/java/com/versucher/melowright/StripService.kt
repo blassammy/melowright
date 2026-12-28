@@ -105,7 +105,7 @@ class StripService : Service() {
     private var noticeUntil = 0L
     private val h = Handler(Looper.getMainLooper())
     private val collapse = Runnable { show(false) }
-    private val prefs by lazy { getSharedPreferences("p", MODE_PRIVATE) }
+    private val prefs by lazy { OPrefs.of(getSharedPreferences("p", MODE_PRIVATE)) { screenW() > screenH() } }
     private var model: Model? = null
     private var speech: SpeechService? = null
     private var loading = false
@@ -1006,10 +1006,29 @@ class StripService : Service() {
         }
     }
 
+    private var lastLand: Boolean? = null
+
+    // Portrait and landscape have separate settings: reapply them after a flip.
+    private fun swapOrientation() {
+        val land = screenW() > screenH()
+        val old = lastLand
+        lastLand = land
+        if (old == null || old == land) return
+        autoLook = null
+        pageScroll?.let { it.removeAllViews(); it.addView(tickerSettings()) }
+        applyLook()
+        applyTicker()
+        tickProg()
+        lyrChanged()
+        lyrLayout()
+        Reserve.send(prefs) { }
+    }
+
     private fun onRotate() {
         if (!::ticker.isInitialized) return
         lastSw = screenW()
         fitPages()
+        swapOrientation()
         layoutTicker()
         placeTicker()
         try { wm.updateViewLayout(ticker, tlp) } catch (e: Exception) {}
@@ -1997,6 +2016,7 @@ class StripService : Service() {
     }
 
     private fun tickerSettings(): LinearLayout {
+        lastLand = screenW() > screenH()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(4), dp(8), dp(4))
