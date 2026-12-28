@@ -36,7 +36,8 @@ class MainActivity : Activity() {
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             !nl -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             else -> {
-                startForegroundService(Intent(this, StripService::class.java).putExtra("fresh", true).putExtra("full", true))
+                startForegroundService(Intent(this, StripService::class.java).putExtra("fresh", true))
+                startActivity(Intent(this, SettingsActivity::class.java))
                 finish()
             }
         }

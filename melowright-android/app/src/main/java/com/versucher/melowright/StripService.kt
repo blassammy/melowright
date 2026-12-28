@@ -30,6 +30,8 @@ import org.vosk.android.StorageService
 import java.util.Locale
 
 class StripService : Service() {
+    companion object { var inst: StripService? = null }
+
     private lateinit var wm: WindowManager
     private lateinit var root: LinearLayout
     private lateinit var handle: View
@@ -63,20 +65,14 @@ class StripService : Service() {
     private var fullView: LinearLayout? = null
     private var fullScroll: android.widget.ScrollView? = null
 
-    private fun openFull() {
-        if (fullView != null) return
+    private var fullStale = false
+
+    fun fullPage(onClose: () -> Unit): View {
         show(false)
-        val v = object : LinearLayout(this) {
-            override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
-                if (e.keyCode != android.view.KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e)
-                if (e.action == android.view.KeyEvent.ACTION_UP) closeFull()
-                return true
-            }
-        }
+        val v = LinearLayout(this)
         v.orientation = LinearLayout.VERTICAL
         v.setPadding(dp(8), dp(8), dp(8), dp(8))
         v.setBackgroundColor(0xFF0B0C0E.toInt())
-        v.isFocusableInTouchMode = true
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val name = TextView(this).apply {
             text = "Settings"; textSize = 20f; setTextColor(0xFFF1ECE3.toInt()); asHead()
@@ -84,7 +80,7 @@ class StripService : Service() {
         }
         val close = TextView(this).apply {
             text = "\u2715"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(0xFFF1ECE3.toInt())
-            setOnClickListener { closeFull() }
+            setOnClickListener { onClose() }
         }
         head.addView(name, LinearLayout.LayoutParams(0, dp(48), 1f))
         head.addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -93,27 +89,29 @@ class StripService : Service() {
         val sc = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         sc.addView(tickerSettings(true))
         v.addView(sc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        wm.addView(v, WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, android.graphics.PixelFormat.OPAQUE))
         fullView = v
         fullScroll = sc
-        v.requestFocus()
+        fullStale = false
+        return v
     }
 
-    private fun closeFull() {
-        val v = fullView ?: return
+    // The small window took over the sync hooks meanwhile: rebuild the full page.
+    fun fullResume() {
+        if (!fullStale) return
+        fullStale = false
+        fullScroll?.let { it.removeAllViews(); it.addView(tickerSettings(true)) }
+    }
+
+    fun fullClosed(v: View) {
+        if (v !== fullView) return
         fullView = null
         fullScroll = null
-        try { wm.removeView(v) } catch (e: Exception) {}
-        // Rebuild the small page so it shows the new values and owns the sync hooks again.
         pageScroll?.let { it.removeAllViews(); it.addView(tickerSettings()) }
     }
 
-    // A screen opened from the full page must not stay hidden under it.
-    override fun startActivity(i: Intent?) {
-        h.post { closeFull() }
-        super.startActivity(i)
+    private fun openFull() {
+        show(false)
+        startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     private var pageScroll: android.widget.ScrollView? = null
     private var kdeScroll: android.widget.ScrollView? = null
@@ -191,7 +189,6 @@ class StripService : Service() {
         if (i?.getBooleanExtra("fresh", false) == true && speech != null) {
             stopListen(); startListen()
         }
-        if (i?.getBooleanExtra("full", false) == true) h.post { openFull() }
         i?.getStringExtra("act")?.let { noteAct(it) }
         i?.getStringExtra("fkey")?.let { k -> prefs.edit().putString(k, i.getStringExtra("fval")).apply(); fontCache.clear(); fontsChanged() }
         if (!quitting) Restarter.schedule(this, 600000L)
@@ -964,7 +961,10 @@ class StripService : Service() {
     private fun closePanel() { hidePanel(); show(true) }
 
     private fun show(on: Boolean) {
-        if (on) closeFull()
+        if (on && fullView != null) {
+            fullStale = true
+            pageScroll?.let { it.removeAllViews(); it.addView(tickerSettings()) }
+        }
         if (!on) hidePanel()
         open = on
         handle.visibility = if (on) View.GONE else View.VISIBLE
@@ -3149,6 +3149,7 @@ class StripService : Service() {
     }
 
     override fun onCreate() {
+        inst = this
         Accent.load(this)
         super.onCreate()
         getSystemService(NotificationManager::class.java)
@@ -3944,7 +3945,7 @@ class StripService : Service() {
         speech = null
         sr?.destroy(); sr = null
         try { wm.removeView(root) } catch (e: Exception) {}
-        fullView?.let { try { wm.removeView(it) } catch (e: Exception) {} }
+        inst = null
         try { wm.removeView(ticker) } catch (e: Exception) {}
         lyrBox?.let { try { wm.removeView(it) } catch (e: Exception) {} }
         super.onDestroy()
