@@ -1,0 +1,26 @@
+name: linux
+on:
+  push:
+    paths: ['melowright-linux/**', '.github/workflows/linux.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build deb
+        run: |
+          git config user.name blassammy
+          git config user.email blassammy@users.noreply.github.com
+          bash melowright-linux/packaging/build-deb.sh "0.1.$GITHUB_RUN_NUMBER"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deb="/tmp/melowright/melowright_0.1.${GITHUB_RUN_NUMBER}_all.deb"
+          gh release delete linux-latest --cleanup-tag -y || true
+          gh release create linux-latest "$deb" --title "Linux latest" --notes "" --target "$GITHUB_SHA"
+          gh release create "linux-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" "$deb" --title "Linux $GITHUB_RUN_NUMBER" --notes "" --target "$GITHUB_SHA"
+          gh release list --limit 100 --json tagName,publishedAt -q '[.[]|select(.tagName|test("^linux-[0-9]"))]|sort_by(.publishedAt)|reverse|.[10:][].tagName' | while read -r t; do gh release delete "$t" --cleanup-tag -y; done

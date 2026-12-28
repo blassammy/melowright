@@ -1,0 +1,14 @@
+build/
+.gradle/
+local.properties
+__pycache__/
+*.pyc
+*.apk
+*.deb
+*.keystore
+*.jks
+*.p12
+*.pem
+password.txt
+*.bak
+*.bak*
