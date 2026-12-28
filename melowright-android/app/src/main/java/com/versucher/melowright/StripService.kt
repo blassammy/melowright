@@ -852,10 +852,41 @@ class StripService : Service() {
     private fun arm() { h.removeCallbacks(collapse) }
 
     private fun window(flags: Int, top: Boolean) {
-        lp.flags = flags
-        lp.gravity = Gravity.END or (if (top) Gravity.TOP else Gravity.CENTER_VERTICAL)
-        lp.y = if (top) dp(40) else 0
+        // The settings window sits where the song window opens.
+        val home = !top && open && isWide() && !panelOpen && ::ticker.isInitialized &&
+            ticker.visibility == View.VISIBLE && ticker.height > 0
+        lp.flags = if (home) flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN else flags
+        lp.gravity = if (home) Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            else Gravity.END or (if (top) Gravity.TOP else Gravity.CENTER_VERTICAL)
+        lp.y = if (home) homeTop() else if (top) dp(40) else 0
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            lp.fitInsetsTypes = if (home) 0 else android.view.WindowInsets.Type.systemBars()
+        }
+        val r = dp(14).toFloat()
+        val right = if (home) r else 0f
+        (root.background as GradientDrawable).cornerRadii = floatArrayOf(r, r, right, right, right, right, r, r)
         wm.updateViewLayout(root, lp)
+    }
+
+    // Same placement rule as the song window (spOpen).
+    private fun homeTop(): Int {
+        val panelH = dp(372)
+        val at = IntArray(2)
+        ticker.getLocationOnScreen(at)
+        var blkT = at[1]
+        var blkB = at[1] + ticker.height
+        if (prefs.getBoolean("tlyr", false)) {
+            val lyh = lyrHeight()
+            if (blkT - lyh >= 0) blkT -= lyh else blkB += lyh
+        }
+        val gap = dp(6)
+        val roomBelow = screenH() - blkB - gap
+        val roomAbove = blkT - gap - dp(24)
+        val belowY = blkB + gap
+        val aboveY = blkT - panelH - gap
+        val below = if ((blkT + blkB) / 2 < screenH() / 2) roomBelow >= panelH || roomBelow >= roomAbove
+            else !(roomAbove >= panelH || roomAbove >= roomBelow)
+        return (if (below) belowY else aboveY).coerceIn(dp(24), maxOf(dp(24), screenH() - panelH - dp(8)))
     }
 
     private fun hidePanel() {
@@ -998,7 +1029,7 @@ class StripService : Service() {
         .coerceIn(minTick(), maxOf(minTick(), screenW()))
 
     private fun fitPages() {
-        val hgt = minOf(dp(302), screenH() - dp(150))
+        val hgt = minOf(dp(294), screenH() - dp(150))
         pagerRef?.let { pg -> val p = pg.layoutParams; if (p != null && p.height != hgt) { p.height = hgt; pg.layoutParams = p } }
         for (sc in listOf(pageScroll, kdeScroll, setScroll)) {
             if (sc == null) continue
@@ -1036,6 +1067,7 @@ class StripService : Service() {
         ticker.post {
             placeTicker()
             try { wm.updateViewLayout(ticker, tlp) } catch (e: Exception) {}
+            if (open && !panelOpen) window(idleFlags(), false)
         }
     }
 
@@ -3191,7 +3223,7 @@ class StripService : Service() {
         pager.go(0)
         val winW = minOf(dp(360), screenW() - dp(16))
         wide.addView(tabs, LinearLayout.LayoutParams(winW, LinearLayout.LayoutParams.WRAP_CONTENT))
-        wide.addView(pager, LinearLayout.LayoutParams(winW, dp(302)))
+        wide.addView(pager, LinearLayout.LayoutParams(winW, dp(294)))
         wide.addView(seek, LinearLayout.LayoutParams(winW, dp(36)))
         root.addView(wide)
 
