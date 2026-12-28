@@ -9,6 +9,8 @@ import android.view.View
 /** Progress line for the now playing strip; touch to seek. */
 class TickBar(c: Context) : View(c) {
     var frac = 0f
+    var thick = 3
+        set(v) { field = v; requestLayout(); invalidate() }
     var track = 0x44FFFFFF
     var fill = 0xFF1DB954.toInt()
     var dragging = false
@@ -23,8 +25,13 @@ class TickBar(c: Context) : View(c) {
         }
         return true
     }
+    override fun onMeasure(w: Int, h: Int) {
+        super.onMeasure(w, h)
+        val need = (thick * resources.displayMetrics.density).toInt()
+        setMeasuredDimension(measuredWidth, maxOf(measuredHeight, need))
+    }
     override fun onDraw(cv: Canvas) {
-        val t = minOf(height.toFloat(), 3f * resources.displayMetrics.density)
+        val t = minOf(height.toFloat(), thick * resources.displayMetrics.density)
         val top = (height - t) / 2f
         p.color = track
         cv.drawRect(0f, top, width.toFloat(), top + t, p)

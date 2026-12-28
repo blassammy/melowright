@@ -1121,6 +1121,8 @@ class StripService : Service() {
         if (!::tickBar.isInitialized) return
         val on = prefs.getBoolean("tprog", false)
         tickBar.visibility = if (on) View.VISIBLE else View.GONE
+        val thick = prefs.getInt("tbarh", 3)
+        if (tickBar.thick != thick) tickBar.thick = thick
         if (!on || !::ticker.isInitialized || ticker.visibility != View.VISIBLE) return
         if (tickBar.dragging) return
         val (pos, dur) = progress()
@@ -2332,6 +2334,8 @@ class StripService : Service() {
 
         // Progress
         checkRow(secProgress, "Progress bar", { prefs.getBoolean("tprog", false) }) { flip("tprog", false); tickProg() }
+        secProgress.addView(stepper("Bar thickness", { prefs.getInt("tbarh", 3) },
+            { v -> prefs.edit().putInt("tbarh", v).apply(); tickProg() }, 2, 12, 1), ll(mw, wc))
         checkRow(secProgress, "Strip as progress", { prefs.getBoolean("tfill", false) }) { flip("tfill", false); applyLook() }
 
         // System
