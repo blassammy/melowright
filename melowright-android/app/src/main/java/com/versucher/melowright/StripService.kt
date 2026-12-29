@@ -1338,7 +1338,7 @@ class StripService : Service() {
     }
 
     private fun tickFg() = look()?.fg ?: prefs.getInt("tfg", Color.WHITE)
-    private fun tickIcon() = if (prefs.contains("ticon")) prefs.getInt("ticon", Color.WHITE) else tickFg()
+    private fun tickIcon() = if (prefs.contains("ticon")) prefs.getInt("ticon", Color.WHITE) else if (look() == null) prefs.getInt("ticonkeep", tickFg()) else tickFg()
     private fun progFg(): Int = if (prefs.contains("tprogfg")) prefs.getInt("tprogfg", 0) else look()?.bar ?: 0xFF1DB954.toInt()
     private fun seekFg(): Int = if (prefs.contains("tprogfg")) prefs.getInt("tprogfg", 0) else 0xFF1DB954.toInt()
     private fun paintExtra() {
@@ -2354,29 +2354,8 @@ class StripService : Service() {
             return r
         }
 
-        fun bulk() = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; visibility = View.GONE
-            setPadding(dp(12), dp(4), dp(10), dp(8))
-            background = GradientDrawable().apply { setColor(0xFF1A1D22.toInt()); cornerRadius = dp(14).toFloat() }
-        }
-        val allColors = bulk()
-        val allFonts = bulk()
-        fun tile(name: String, body: View, other: View) = text(name).apply {
-            textSize = 16f; asHead(); gravity = Gravity.CENTER
-            background = GradientDrawable().apply { setColor(0xFF1A1D22.toInt()); cornerRadius = dp(14).toFloat() }
-            setOnClickListener {
-                val closed = body.visibility == View.GONE
-                body.visibility = if (closed) View.VISIBLE else View.GONE
-                other.visibility = View.GONE
-                arm()
-            }
-        }
-        val tiles = LinearLayout(this)
-        tiles.addView(tile("All colors", allColors, allFonts), ll(0, dp(46), 1f))
-        tiles.addView(tile("All fonts", allFonts, allColors), ll(0, dp(46), 1f).apply { leftMargin = dp(8) })
-        box.addView(tiles, ll(mw, wc).apply { topMargin = dp(8) })
-        box.addView(allColors, ll(mw, wc).apply { topMargin = dp(8) })
-        box.addView(allFonts, ll(mw, wc).apply { topMargin = dp(8) })
+        val allColors = section("All colors", 0xFFEFEAE2)
+        val allFonts = section("All fonts", 0xFFEFEAE2)
 
         val secLook = section("Theme", 0xFFE0768C)
         val secLayout = section("Layout", 0xFF7FB2F0)
@@ -2565,7 +2544,7 @@ class StripService : Service() {
         }
         fshow()
         val fmore = text("▾").apply { gravity = Gravity.CENTER }
-        fhead.addView(text("Text & icon color"), ll(0, dp(34), 1f))
+        fhead.addView(text("Text color"), ll(0, dp(34), 1f))
         fhead.addView(fswatch, ll(dp(24), dp(24)))
         fhead.addView(fmore, ll(dp(36), dp(34)))
         host.addView(fhead)
@@ -2583,6 +2562,7 @@ class StripService : Service() {
         fbars.forEachIndexed { i, bar ->
             bar.onChange = { v ->
                 if (i == 0) fh[0] = v * 359.9f else fh[i] = v
+                if (!prefs.contains("ticon")) prefs.edit().putInt("ticonkeep", tickIcon()).apply()
                 prefs.edit().putString("ttheme", Looks.CUSTOM).putInt("tfg", Color.HSVToColor(fh))
                     .putFloat("tfghue", fh[0]).putFloat("tfgsat", fh[1]).putFloat("tfgval", fh[2]).apply()
                 mirror(); tickTint(); refresh()
@@ -2862,7 +2842,7 @@ class StripService : Service() {
                 pick.addView(bar, ll(mw, dp(30)))
             }
             val reset = text("Reset to default").apply { textSize = menuSp(prefs); setTextColor(0xFFA4A19D.toInt()) }
-            reset.setOnClickListener { prefs.edit().remove(key).apply(); last = null; mirror(); after() }
+            reset.setOnClickListener { prefs.edit().remove(key).apply(); if (key == "ticon") prefs.edit().remove("ticonkeep").apply(); last = null; mirror(); after() }
             pick.addView(reset, ll(mw, dp(30)))
             val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             head.addView(text(label), ll(0, dp(34), 1f))
