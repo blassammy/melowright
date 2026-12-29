@@ -34,35 +34,22 @@ object Reserve {
         }
     }
 
-    fun box(c: Context, prefs: SharedPreferences, mk: (String) -> TextView): Pair<LinearLayout, () -> Unit> {
+    fun box(c: Context, prefs: SharedPreferences, step: (String, () -> Int, (Int) -> Unit, Int, Int, Int) -> LinearLayout, mk: (String) -> TextView): Pair<LinearLayout, () -> Unit> {
         val d = c.resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
         val status = mk("Status: ...")
-        val value = mk(prefs.getInt("resh", 300).toString())
         fun refresh() {
             send(prefs) { ok ->
                 status.text = "Status: " + if (!ok) "not running"
                     else if (prefs.getBoolean("reson", false)) "active" else "off"
             }
         }
-        val bar = SeekBar(c)
-        bar.max = 55
-        bar.progress = (prefs.getInt("resh", 300) - 50) / 10
-        bar.progressTintList = android.content.res.ColorStateList.valueOf(Accent.color)
-        bar.thumbTintList = android.content.res.ColorStateList.valueOf(Accent.color)
-        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { value.text = (50 + p * 10).toString() }
-            override fun onStartTrackingTouch(s: SeekBar) { s.parent.requestDisallowInterceptTouchEvent(true) }
-            override fun onStopTrackingTouch(s: SeekBar) {
-                prefs.edit().putInt("resh", 50 + s.progress * 10).apply()
-                refresh()
-            }
-        })
-        val row = LinearLayout(c)
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.addView(mk("Height"), LinearLayout.LayoutParams(-2, px(34)))
-        row.addView(bar, LinearLayout.LayoutParams(0, px(34), 1f))
-        row.addView(value, LinearLayout.LayoutParams(-2, -2))
+        val push = Runnable { refresh() }
+        val row = step("Height", { prefs.getInt("resh", 300) }, { v ->
+            prefs.edit().putInt("resh", v).apply()
+            status.removeCallbacks(push)
+            status.postDelayed(push, 300)
+        }, 50, 600, 10)
         val all = LinearLayout(c)
         all.orientation = LinearLayout.VERTICAL
         all.addView(row)

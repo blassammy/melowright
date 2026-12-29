@@ -69,9 +69,24 @@ class StripService : Service() {
     private var fullTab = 0
     private var smallDns: () -> Unit = {}
 
-    private fun sysPage() = LinearLayout(this).apply {
+    private val sysHost = arrayOfNulls<LinearLayout>(2)
+    private val sysCards = arrayOfNulls<LinearLayout>(2)
+
+    private fun mountSys(i: Int) {
+        val c = sysCards[i] ?: return
+        val host = sysHost[i] ?: return
+        (c.parent as? android.view.ViewGroup)?.removeView(c)
+        host.removeAllViews()
+        host.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun sysPage(i: Int) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, dp(6), 0, dp(16))
+        val host = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        sysHost[i] = host
+        addView(host, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        mountSys(i)
         addView(utilPage())
         addView(kdePage(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
     }
@@ -80,7 +95,7 @@ class StripService : Service() {
         show(false)
         val v = LinearLayout(this)
         v.orientation = LinearLayout.VERTICAL
-        v.setPadding(dp(8), dp(8), dp(8), dp(8))
+        v.setPadding(dp(12), dp(8), dp(12), dp(8))
         v.setBackgroundColor(0xFF0B0C0E.toInt())
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val name = TextView(this).apply {
@@ -98,7 +113,7 @@ class StripService : Service() {
         val sc = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         sc.addView(tickerSettings(true))
         val sys = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        sys.addView(sysPage())
+        sys.addView(sysPage(1))
         val fullDns = dnsRefresh
         dnsRefresh = { smallDns(); fullDns() }
         val pg = Pager(this)
@@ -2193,9 +2208,11 @@ class StripService : Service() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = GradientDrawable().apply { setColor(0xFF1A1D22.toInt()); cornerRadius = dp(14).toFloat(); setStroke(dp(1), 0x24F1ECE3) }
         }
+        val sysCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, dp(8), 0) }
         val syncs = ArrayList<() -> Unit>()
+        val twins = ArrayList<() -> Unit>()
+        fun mirror() { twins.toList().forEach { it() } }
         val mw = LinearLayout.LayoutParams.MATCH_PARENT
         val wc = LinearLayout.LayoutParams.WRAP_CONTENT
         fun ll(w: Int, hh: Int, wt: Float = 0f) = LinearLayout.LayoutParams(w, hh, wt)
@@ -2204,27 +2221,35 @@ class StripService : Service() {
         }
         fun again() { layoutTicker(); onRotate() }
         fun flip(k: String, def: Boolean) { prefs.edit().putBoolean(k, !prefs.getBoolean(k, def)).apply() }
-        if (!full) box.addView(text("Full screen").apply { setOnClickListener { openFull() } }, ll(mw, dp(38)))
+        if (!full) box.addView(text("Full screen").apply { setPadding(dp(12), 0, 0, 0); setOnClickListener { openFull() } }, ll(mw, dp(38)))
 
-        fun section(name: String): LinearLayout {
+        fun section(name: String, tint: Long, host: LinearLayout = box): LinearLayout {
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; visibility = View.GONE
-                setPadding(dp(8), 0, 0, dp(6))
+                setPadding(dp(4), 0, 0, dp(8))
             }
             val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             val ttl = text(name).apply { textSize = 17f; asHead() }
             val chev = text("›").apply { textSize = 22f; gravity = Gravity.CENTER; setTextColor(0xFFA4A19D.toInt()) }
-            top.addView(ttl, ll(0, dp(38), 1f))
-            top.addView(chev, ll(dp(28), dp(38)))
+            val bar = View(this).apply {
+                background = GradientDrawable().apply { setColor(tint.toInt()); cornerRadius = dp(3).toFloat() }
+            }
+            top.addView(bar, ll(dp(5), dp(24)).apply { rightMargin = dp(10) })
+            top.addView(ttl, ll(0, dp(46), 1f))
+            top.addView(chev, ll(dp(28), dp(46)))
             top.setOnClickListener {
                 val closed = body.visibility == View.GONE
                 body.visibility = if (closed) View.VISIBLE else View.GONE
                 chev.animate().rotation(if (closed) 90f else 0f).setDuration(160).start()
                 arm()
             }
-            box.addView(top, ll(mw, dp(38)))
-            box.addView(body, ll(mw, wc))
-            box.addView(View(this).apply { setBackgroundColor(0x24F1ECE3) }, ll(mw, dp(1)))
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(10), 0)
+                background = GradientDrawable().apply { setColor(0xFF1A1D22.toInt()); cornerRadius = dp(14).toFloat() }
+            }
+            card.addView(top, ll(mw, dp(46)))
+            card.addView(body, ll(mw, wc))
+            host.addView(card, ll(mw, wc).apply { topMargin = dp(8) })
             return body
         }
 
@@ -2292,7 +2317,7 @@ class StripService : Service() {
                 }
             }
             fun mark() { lbl.text = label + "  " + read(); dots.invalidate() }
-            fun bump(d: Int) { write((read() + d).coerceIn(min, max)); mark() }
+            fun bump(d: Int) { write((read() + d).coerceIn(min, max)); mark(); mirror() }
             fun circ(t: String) = text(t).apply {
                 textSize = 18f; gravity = Gravity.CENTER
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF23272F.toInt()) }
@@ -2306,7 +2331,7 @@ class StripService : Service() {
                 if (e.action == android.view.MotionEvent.ACTION_DOWN || e.action == android.view.MotionEvent.ACTION_MOVE) {
                     val f = ((e.x - dp(6)) / (v.width - dp(12))).coerceIn(0f, 1f)
                     val sv = (min + Math.round(f * span / step) * step).coerceIn(min, max)
-                    if (sv != read()) { write(sv); mark() }
+                    if (sv != read()) { write(sv); mark(); mirror() }
                 }
                 true
             }
@@ -2314,17 +2339,46 @@ class StripService : Service() {
             r.addView(minus, ll(dp(30), dp(30)))
             r.addView(dots, ll(dp(72), dp(34)))
             r.addView(plus, ll(dp(30), dp(30)))
-            mark(); syncs.add { mark() }
+            mark(); syncs.add { mark() }; twins.add { mark() }
             return r
         }
 
-        val secLook = section("Look")
-        val secLayout = section("Layout")
-        val secContent = section("Content")
-        val secProgress = section("Progress")
-        val secSystem = section("System")
+        fun bulk() = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            setPadding(dp(12), dp(4), dp(10), dp(8))
+            background = GradientDrawable().apply { setColor(0xFF1A1D22.toInt()); cornerRadius = dp(14).toFloat() }
+        }
+        val allColors = bulk()
+        val allFonts = bulk()
+        fun tile(name: String, body: View, other: View) = text(name).apply {
+            textSize = 16f; asHead(); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(0xFF1A1D22.toInt()); cornerRadius = dp(14).toFloat() }
+            setOnClickListener {
+                val closed = body.visibility == View.GONE
+                body.visibility = if (closed) View.VISIBLE else View.GONE
+                other.visibility = View.GONE
+                arm()
+            }
+        }
+        val tiles = LinearLayout(this)
+        tiles.addView(tile("All colors", allColors, allFonts), ll(0, dp(46), 1f))
+        tiles.addView(tile("All fonts", allFonts, allColors), ll(0, dp(46), 1f).apply { leftMargin = dp(8) })
+        box.addView(tiles, ll(mw, wc).apply { topMargin = dp(8) })
+        box.addView(allColors, ll(mw, wc).apply { topMargin = dp(8) })
+        box.addView(allFonts, ll(mw, wc).apply { topMargin = dp(8) })
+
+        val secLook = section("Theme", 0xFFE0768C)
+        val secLayout = section("Layout", 0xFF7FB2F0)
+        val secTitle = section("Title", 0xFFE9C46A)
+        val secBtn = section("Buttons", 0xFF7FD1AE)
+        val secProgress = section("Progress", 0xFFC3A0F0)
+        val secLyr = section("Lyrics", 0xFFF0A070)
+        val secSpace = section("Screen space", 0xFF7FB2F0, sysCol)
+        val secPhone = section("Phone", 0xFF7FD1AE, sysCol)
+        val secMenus = section("Menus", 0xFFE9C46A, sysCol)
 
         // Look
+        fun themeRows(host: LinearLayout) {
         val lookHead = text(lookName()).apply {
             setTextColor(0xFFA4A19D.toInt()); gravity = Gravity.CENTER_VERTICAL or Gravity.END
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = dp(150)
@@ -2333,7 +2387,7 @@ class StripService : Service() {
         val gbar = stepper("Glass", { prefs.getInt("glevel", 50) },
             { v -> prefs.edit().putInt("glevel", v).apply(); paint() }, 0, 100, 10)
         fun glassMark() { gbar.visibility = if (lookName() == Looks.GLASS) View.VISIBLE else View.GONE }
-        glassMark(); syncs.add { glassMark() }
+        glassMark(); syncs.add { glassMark() }; twins.add { lookHead.text = lookName(); glassMark() }
         fun fillLooks() {
             list.removeAllViews()
             val mpf = android.widget.FrameLayout.LayoutParams.MATCH_PARENT
@@ -2359,7 +2413,7 @@ class StripService : Service() {
                 }
                 cell.addView(frame, ll(mw, wc))
                 cell.addView(nm, ll(mw, wc))
-                cell.setOnClickListener { pickLook(n); lookHead.text = n; list.visibility = View.GONE; glassMark() }
+                cell.setOnClickListener { pickLook(n); list.visibility = View.GONE; mirror() }
                 rows.last().addView(cell, ll(0, wc, 1f))
                 if (n == Looks.SHELF) Thread {
                     val pic = Spotify.cover(this)
@@ -2377,9 +2431,11 @@ class StripService : Service() {
             if (list.visibility == View.GONE) { fillLooks(); list.visibility = View.VISIBLE }
             else list.visibility = View.GONE
         }
-        secLook.addView(themeRow, ll(mw, dp(34)))
-        secLook.addView(list, ll(mw, wc))
-        secLook.addView(gbar, ll(mw, dp(36)))
+        host.addView(themeRow, ll(mw, dp(34)))
+        host.addView(list, ll(mw, wc))
+        host.addView(gbar, ll(mw, dp(36)))
+        glassMark()
+        }
 
         val hsv = FloatArray(3)
         Color.colorToHSV(tickColor(), hsv)
@@ -2387,21 +2443,8 @@ class StripService : Service() {
         hsv[1] = prefs.getFloat("tsat", hsv[1])
         hsv[2] = prefs.getFloat("tval", hsv[2])
         var alpha = Color.alpha(tickColor()) / 255f
-        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val swatch = View(this)
-        fun showColor() {
-            swatch.background = GradientDrawable().apply {
-                cornerRadius = dp(6).toFloat()
-                setColor(tickColor())
-                setStroke(dp(1), 0x66F1ECE3)
-            }
-        }
-        showColor()
-        val more = text("▾").apply { gravity = Gravity.CENTER }
-        head.addView(text("Background color"), ll(0, dp(34), 1f))
-        head.addView(swatch, ll(dp(24), dp(24)))
-        head.addView(more, ll(dp(36), dp(34)))
         val acHsv = FloatArray(3).also { Color.colorToHSV(Accent.color, it) }
+        fun acRows(host: LinearLayout) {
         val acHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val acDot = View(this).apply {
             background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(Accent.color); setStroke(dp(1), 0x66F1ECE3) }
@@ -2410,7 +2453,7 @@ class StripService : Service() {
         acHead.addView(text("Accent color"), ll(0, dp(34), 1f))
         acHead.addView(acDot, ll(dp(24), dp(24)))
         acHead.addView(acMore, ll(dp(36), dp(34)))
-        secLook.addView(acHead)
+        host.addView(acHead)
         val acPicker = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         val acBars = listOf("Hue", "Saturation", "Brightness").map { ColorBar(this, it) }
         fun acSync() {
@@ -2427,13 +2470,14 @@ class StripService : Service() {
             bar.onChange = { v ->
                 if (i == 0) acHsv[0] = v * 359.9f else acHsv[i] = v
                 Accent.set(this@StripService, Color.HSVToColor(acHsv))
+                mirror()
                 acPaint()
                 acSync()
             }
             acPicker.addView(bar, ll(mw, dp(34)))
         }
         val acReset = text("Reset to default").apply { textSize = menuSp(prefs); setTextColor(0xFFA4A19D.toInt()) }
-        acReset.setOnClickListener { Accent.reset(this@StripService); Color.colorToHSV(Accent.color, acHsv); acPaint(); acSync() }
+        acReset.setOnClickListener { Accent.reset(this@StripService); Color.colorToHSV(Accent.color, acHsv); mirror() }
         acPicker.addView(acReset, ll(mw, dp(30)))
         acHead.setOnClickListener {
             val closed = acPicker.visibility == View.GONE
@@ -2441,8 +2485,25 @@ class StripService : Service() {
             acMore.text = if (closed) "▴" else "▾"
             if (closed) acSync()
         }
-        secLook.addView(acPicker)
-        secLook.addView(head)
+        host.addView(acPicker)
+        twins.add { acPaint(); acSync() }
+        }
+        fun bgRows(host: LinearLayout) {
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val swatch = View(this)
+        fun showColor() {
+            swatch.background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(tickColor())
+                setStroke(dp(1), 0x66F1ECE3)
+            }
+        }
+        showColor()
+        val more = text("▾").apply { gravity = Gravity.CENTER }
+        head.addView(text("Background color"), ll(0, dp(34), 1f))
+        head.addView(swatch, ll(dp(24), dp(24)))
+        head.addView(more, ll(dp(36), dp(34)))
+        host.addView(head)
         val picker = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         val bars = listOf("Hue", "Saturation", "Brightness", "Opacity").map { ColorBar(this, it) }
         fun sync() {
@@ -2462,23 +2523,26 @@ class StripService : Service() {
                 if (i < 3 && alpha == 0f) alpha = 1f
                 prefs.edit().putString("ttheme", Looks.CUSTOM).putInt("tcolor", Color.HSVToColor(Math.round(alpha * 255), hsv))
                     .putFloat("thue", hsv[0]).putFloat("tsat", hsv[1]).putFloat("tval", hsv[2]).apply()
-                sync(); showColor(); paint()
+                mirror(); paint()
             }
             picker.addView(bar, ll(mw, dp(30)))
         }
         sync()
-        secLook.addView(picker)
+        host.addView(picker)
         head.setOnClickListener {
             val closed = picker.visibility == View.GONE
             picker.visibility = if (closed) View.VISIBLE else View.GONE
             more.text = if (closed) "▴" else "▾"
         }
 
+        twins.add { showColor(); sync() }
+        }
         val fh = FloatArray(3)
         Color.colorToHSV(tickFg(), fh)
         fh[0] = prefs.getFloat("tfghue", fh[0])
         fh[1] = prefs.getFloat("tfgsat", fh[1])
         fh[2] = prefs.getFloat("tfgval", fh[2])
+        fun fgRows(host: LinearLayout) {
         val fhead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val fswatch = View(this)
         fun fshow() {
@@ -2493,7 +2557,7 @@ class StripService : Service() {
         fhead.addView(text("Text & icon color"), ll(0, dp(34), 1f))
         fhead.addView(fswatch, ll(dp(24), dp(24)))
         fhead.addView(fmore, ll(dp(36), dp(34)))
-        secLook.addView(fhead)
+        host.addView(fhead)
         val fpicker = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         val fbars = listOf("Hue", "Saturation", "Brightness").map { ColorBar(this, it) }
         fun fsync() {
@@ -2510,20 +2574,23 @@ class StripService : Service() {
                 if (i == 0) fh[0] = v * 359.9f else fh[i] = v
                 prefs.edit().putString("ttheme", Looks.CUSTOM).putInt("tfg", Color.HSVToColor(fh))
                     .putFloat("tfghue", fh[0]).putFloat("tfgsat", fh[1]).putFloat("tfgval", fh[2]).apply()
-                fsync(); fshow(); tickTint(); refresh()
+                mirror(); tickTint(); refresh()
             }
             fpicker.addView(bar, ll(mw, dp(30)))
         }
         fsync()
-        secLook.addView(fpicker)
+        host.addView(fpicker)
         fhead.setOnClickListener {
             val closed = fpicker.visibility == View.GONE
             fpicker.visibility = if (closed) View.VISIBLE else View.GONE
             fmore.text = if (closed) "▴" else "▾"
         }
-        secLook.addView(menuFontBox())
-        secLook.addView(menuFaceBox("Menu font", "mface", "manrope"), ll(mw, wc).apply { topMargin = dp(8) })
-        secLook.addView(menuFaceBox("Heading font", "hface", "literata"), ll(mw, wc).apply { topMargin = dp(8) })
+        twins.add { fshow(); fsync() }
+        }
+        themeRows(secLook); acRows(secLook); bgRows(secLook); fgRows(secLook)
+        secMenus.addView(menuFontBox(::stepper, twins))
+        secMenus.addView(menuFaceBox("Menu font", "mface", "manrope", twins), ll(mw, wc).apply { topMargin = dp(8) })
+        secMenus.addView(menuFaceBox("Heading font", "hface", "literata", twins), ll(mw, wc).apply { topMargin = dp(8) })
         secLook.addView(stepper("Corner radius", { prefs.getInt("tradius", 15) },
             { v -> prefs.edit().putInt("tradius", v).apply(); paint() }, 0, 15, 1), ll(mw, dp(34)))
 
@@ -2536,12 +2603,6 @@ class StripService : Service() {
                 prefs.edit().putInt("th", v).remove("thtext").remove("thbtn").putInt("tlyrh", maxOf(20, v)).apply()
                 again(); lyrLayout(); settingsSync()
             }, 16, 64, 2), ll(mw, dp(34)))
-        secLayout.addView(stepper("Title row height", { prefs.getInt("thtext", prefs.getInt("th", 34)) },
-            { v -> prefs.edit().putInt("thtext", v).apply(); again(); settingsSync() }, 16, 64, 2), ll(mw, dp(34)))
-        secLayout.addView(stepper("Button row height", { prefs.getInt("thbtn", prefs.getInt("th", 34)) },
-            { v -> prefs.edit().putInt("thbtn", v).apply(); again(); settingsSync() }, 16, 64, 2), ll(mw, dp(34)))
-        secLayout.addView(stepper("Lyrics height", { prefs.getInt("tlyrh", 30) },
-            { v -> prefs.edit().putInt("tlyrh", v).apply(); lyrLayout(); settingsSync() }, 20, 120, 2), ll(mw, dp(34)))
         secLayout.addView(text("Row order").apply { setTextColor(0xFFA4A19D.toInt()) }, ll(mw, dp(30)))
         val orderBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun orderMark() {
@@ -2633,20 +2694,24 @@ class StripService : Service() {
             settingsSync()
         }
 
-        val rsv = Reserve.box(this, prefs) { t -> text(t) }
-        checkRow(secLayout, "Reserve space", { prefs.getBoolean("reson", false) }) {
+        val rsv = Reserve.box(this, prefs, ::stepper) { t -> text(t) }
+        checkRow(secSpace, "Reserve space", { prefs.getBoolean("reson", false) }) {
             flip("reson", false)
             rsv.second()
         }
-        checkRow(secLayout, "Auto height (follow strip)", { prefs.getBoolean("resauto", false) }) {
+        checkRow(secSpace, "Auto height (follow strip)", { prefs.getBoolean("resauto", false) }) {
             flip("resauto", false)
             resSync(true)
         }
-        secLayout.addView(pills("Position", listOf("Top", "Bottom"),
+        secSpace.addView(pills("Position", listOf("Top", "Bottom"),
             { if (prefs.getBoolean("restop", false)) 0 else 1 },
             { i -> prefs.edit().putBoolean("restop", i == 0).apply(); rsv.second() }), ll(mw, dp(34)))
-        secLayout.addView(rsv.first, ll(mw, wc))
+        secSpace.addView(rsv.first, ll(mw, wc))
 
+        // Gestures, Reserve kutusunun son satiri: Phone kartina tasinir.
+        val gestRow = rsv.first.getChildAt(rsv.first.childCount - 1)
+        rsv.first.removeView(gestRow)
+        secPhone.addView(gestRow, ll(mw, wc))
         checkRow(secLayout, "Snap to lines", { prefs.getBoolean("tsnap", false) }) {
             flip("tsnap", false)
             if (prefs.getBoolean("tsnap", false) && !SnapService.running) {
@@ -2681,7 +2746,7 @@ class StripService : Service() {
         srow.addView(pos, ll(dp(76), dp(34)))
         srow.addView(check, ll(dp(38), dp(20)).apply { rightMargin = dp(6) })
         srow.setOnClickListener { flip("ticker", false); prefs.edit().putBoolean("tgone", false).apply(); smark(); applyTicker() }
-        secContent.addView(srow)
+        secLayout.addView(srow, 0)
         val drop = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         listOf(false to "Top of screen", true to "Bottom of screen").forEach { (bottom, name) ->
             val o = text(name).apply { setPadding(dp(12), 0, 0, 0) }
@@ -2694,25 +2759,28 @@ class StripService : Service() {
             }
             drop.addView(o, ll(mw, dp(34)))
         }
-        secContent.addView(drop)
+        secLayout.addView(drop, 1)
         pos.setOnClickListener {
             pos.text = place()
             drop.visibility = if (drop.visibility == View.GONE) View.VISIBLE else View.GONE
         }
         syncs.add { smark(); pos.text = place() }
-        checkRow(secContent, "Song & artist name", { tickTextOn() }) { flip("ttext", true); again(); settingsSync() }
-        secContent.addView(stepper("Font size", { fontSize() },
+        checkRow(secTitle, "Song & artist name", { tickTextOn() }) { flip("ttext", true); again(); settingsSync() }
+        secTitle.addView(stepper("Font size", { fontSize() },
             { v -> prefs.edit().putInt("tfont", v).apply(); again() }, 9, 24, 1), ll(mw, dp(34)))
-        secContent.addView(menuFaceBox("Song font", "sfont", "manrope"), ll(mw, wc).apply { topMargin = dp(8) })
-        secContent.addView(text("Buttons").apply { setTextColor(0xFFA4A19D.toInt()) }, ll(mw, dp(30)))
-        secContent.addView(stepper("Button size", { prefs.getInt("tbsize", prefs.getInt("thbtn", prefs.getInt("th", 34))) },
+        secTitle.addView(menuFaceBox("Song font", "sfont", "manrope", twins), ll(mw, wc).apply { topMargin = dp(8) })
+        secTitle.addView(stepper("Title row height", { prefs.getInt("thtext", prefs.getInt("th", 34)) },
+            { v -> prefs.edit().putInt("thtext", v).apply(); again(); settingsSync() }, 16, 64, 2), ll(mw, dp(34)))
+        secBtn.addView(stepper("Button row height", { prefs.getInt("thbtn", prefs.getInt("th", 34)) },
+            { v -> prefs.edit().putInt("thbtn", v).apply(); again(); settingsSync() }, 16, 64, 2), ll(mw, dp(34)))
+        secBtn.addView(stepper("Button size", { prefs.getInt("tbsize", prefs.getInt("thbtn", prefs.getInt("th", 34))) },
             { v -> prefs.edit().putInt("tbsize", v).apply(); again() }, 24, 56, 2), ll(mw, dp(34)))
         for ((k, n) in listOf("bheart" to "Heart", "bplus" to "Add to playlist", "bshuf" to "Shuffle",
                 "bloop" to "Loop", "bspot" to "Open Spotify")) {
-            checkRow(secContent, n, { has(k) }) { flip(k, true); again() }
+            checkRow(secBtn, n, { has(k) }) { flip(k, true); again() }
         }
         for ((k, n) in listOf("bsearch" to "Search", "blist" to "Playlists", "blyr" to "Lyrics")) {
-            checkRow(secContent, n, { prefs.getBoolean(k, false) }) { prefs.edit().putBoolean(k, !prefs.getBoolean(k, false)).apply(); again() }
+            checkRow(secBtn, n, { prefs.getBoolean(k, false) }) { prefs.edit().putBoolean(k, !prefs.getBoolean(k, false)).apply(); again() }
         }
 
         // Progress
@@ -2722,13 +2790,12 @@ class StripService : Service() {
         checkRow(secProgress, "Strip as progress", { prefs.getBoolean("tfill", false) }) { flip("tfill", false); applyLook() }
 
         // System
-        checkRow(secSystem, "Hide Spotify card", { prefs.getBoolean("hidecard", true) }) {
+        checkRow(secPhone, "Hide Spotify card", { prefs.getBoolean("hidecard", true) }) {
             flip("hidecard", true)
             if (prefs.getBoolean("hidecard", true)) MediaListener.hideNow()
         }
 
         // Lyrics
-        val secLyr = section("Lyrics")
         checkRow(secLyr, "Show lyrics", { prefs.getBoolean("tlyr", false) }) { flip("tlyr", false); lyrChanged() }
         val lyrSt = text("Status: " + lyrStatusText()).apply { setTextColor(0xFFA4A19D.toInt()); textSize = menuSp(prefs) }
         lyrStatusTv = lyrSt
@@ -2736,12 +2803,12 @@ class StripService : Service() {
         syncs.add { lyrStatusTv?.text = "Status: " + lyrStatusText() }
         secLyr.addView(pills("Lines", listOf("1", "2", "3"), { lyrN() - 1 },
             { i -> prefs.edit().putInt("tlyrn", i + 1).apply(); lyrLayout() }), ll(mw, dp(34)))
-        secLyr.addView(stepper("Height", { prefs.getInt("tlyrh", 30) },
-            { v -> prefs.edit().putInt("tlyrh", v).apply(); lyrLayout() }, 20, 120, 2), ll(mw, dp(34)))
+        secLyr.addView(stepper("Lyrics height", { prefs.getInt("tlyrh", 30) },
+            { v -> prefs.edit().putInt("tlyrh", v).apply(); lyrLayout(); settingsSync() }, 20, 120, 2), ll(mw, dp(34)))
         secLyr.addView(stepper("Font size", { lyrFont() },
             { v -> prefs.edit().putInt("tlyrfont", v).apply(); lyrLayout() }, 9, 24, 1), ll(mw, dp(34)))
-        secLyr.addView(menuFaceBox("Lyrics font", "lfont", prefs.getString("mface", "manrope") ?: "manrope"), ll(mw, wc).apply { topMargin = dp(8) })
-        fun lyrColor(label: String, key: String, cur: () -> Int, opacity: Boolean) {
+        secLyr.addView(menuFaceBox("Lyrics font", "lfont", prefs.getString("mface", "manrope") ?: "manrope", twins), ll(mw, wc).apply { topMargin = dp(8) })
+        fun lyrColor(host: LinearLayout, label: String, key: String, cur: () -> Int, opacity: Boolean) {
             val hsv = FloatArray(3)
             var alpha = 1f
             var last: Int? = null
@@ -2770,12 +2837,12 @@ class StripService : Service() {
                     val c = Color.HSVToColor(Math.round(alpha * 255), hsv)
                     last = c
                     prefs.edit().putInt(key, c).apply()
-                    sync(); lyrLayout()
+                    mirror(); lyrLayout()
                 }
                 pick.addView(bar, ll(mw, dp(30)))
             }
             val reset = text("Reset to default").apply { textSize = menuSp(prefs); setTextColor(0xFFA4A19D.toInt()) }
-            reset.setOnClickListener { prefs.edit().remove(key).apply(); last = null; sync(); lyrLayout() }
+            reset.setOnClickListener { prefs.edit().remove(key).apply(); last = null; mirror(); lyrLayout() }
             pick.addView(reset, ll(mw, dp(30)))
             val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             head.addView(text(label), ll(0, dp(34), 1f))
@@ -2786,15 +2853,31 @@ class StripService : Service() {
                 pick.visibility = if (closed) View.VISIBLE else View.GONE
                 more.text = if (closed) "\u25B4" else "\u25BE"
             }
-            sync(); syncs.add { sync() }
-            secLyr.addView(head)
-            secLyr.addView(pick)
+            sync(); syncs.add { sync() }; twins.add { sync() }
+            host.addView(head)
+            host.addView(pick)
         }
-        lyrColor("Background color", "tlyrbg", { lyrBg() }, true)
-        lyrColor("Text color", "tlyrfg", { lyrFg() }, false)
+        lyrColor(secLyr, "Background color", "tlyrbg", { lyrBg() }, true)
+        lyrColor(secLyr, "Text color", "tlyrfg", { lyrFg() }, false)
         secLyr.addView(stepper("Corner radius", { prefs.getInt("tlyrradius", prefs.getInt("tradius", 15)) },
             { v -> prefs.edit().putInt("tlyrradius", v).apply(); lyrLayout() }, 0, 20, 1), ll(mw, dp(34)))
 
+        themeRows(allColors); acRows(allColors); bgRows(allColors); fgRows(allColors)
+        lyrColor(allColors, "Lyrics background", "tlyrbg", { lyrBg() }, true)
+        lyrColor(allColors, "Lyrics text", "tlyrfg", { lyrFg() }, false)
+        fun gap() = ll(mw, wc).apply { topMargin = dp(8) }
+        allFonts.addView(menuFaceBox("Song font", "sfont", "manrope", twins), gap())
+        allFonts.addView(stepper("Song font size", { fontSize() },
+            { v -> prefs.edit().putInt("tfont", v).apply(); again() }, 9, 24, 1), ll(mw, dp(34)))
+        allFonts.addView(menuFaceBox("Lyrics font", "lfont", prefs.getString("mface", "manrope") ?: "manrope", twins), gap())
+        allFonts.addView(stepper("Lyrics font size", { lyrFont() },
+            { v -> prefs.edit().putInt("tlyrfont", v).apply(); lyrLayout() }, 9, 24, 1), ll(mw, dp(34)))
+        allFonts.addView(menuFontBox(::stepper, twins), gap())
+        allFonts.addView(menuFaceBox("Menu font", "mface", "manrope", twins), gap())
+        allFonts.addView(menuFaceBox("Heading font", "hface", "literata", twins), gap())
+
+        sysCards[if (full) 1 else 0] = sysCol
+        mountSys(if (full) 1 else 0)
         settingsSync = { syncs.forEach { it() } }
         return box
     }
@@ -3465,7 +3548,7 @@ class StripService : Service() {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
         }
-        val sysBox = sysPage()
+        val sysBox = sysPage(0)
         smallDns = dnsRefresh
         kv.addView(sysBox)
         kdeScroll = kv
@@ -3830,7 +3913,7 @@ class StripService : Service() {
         }
     }
 
-    private fun menuFaceBox(title: String = "Menu font", key: String = "mface", def: String = "manrope"): LinearLayout {
+    private fun menuFaceBox(title: String = "Menu font", key: String = "mface", def: String = "manrope", twins: ArrayList<() -> Unit>? = null): LinearLayout {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(4), dp(8), dp(8))
@@ -3884,7 +3967,7 @@ class StripService : Service() {
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var rowV: LinearLayout? = null
         views.forEachIndexed { i, v ->
-            v.setOnClickListener { prefs.edit().putString(key, names[i].first).apply(); mark(); fontsChanged() }
+            v.setOnClickListener { prefs.edit().putString(key, names[i].first).apply(); mark(); fontsChanged(); twins?.forEach { it() } }
             if (i % 2 == 0) {
                 val r = LinearLayout(this)
                 grid.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) topMargin = dp(6) })
@@ -3894,12 +3977,13 @@ class StripService : Service() {
         }
         if (views.size % 2 == 1) rowV!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(8) })
         mark()
+        twins?.add { mark() }
         body.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         box.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         return box
     }
 
-    private fun menuFontBox(): LinearLayout {
+    private fun menuFontBox(step: (String, () -> Int, (Int) -> Unit, Int, Int, Int) -> LinearLayout, twins: ArrayList<() -> Unit>): LinearLayout {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)) }
         fun txt(t: String) = TextView(this).apply {
             text = t; asMenu(2); textSize = menuSp(prefs)
@@ -3919,25 +4003,25 @@ class StripService : Service() {
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         top.addView(txt("Menu font size: same as strip"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(sw, LinearLayout.LayoutParams(dp(38), dp(20)))
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val value = txt("")
-        val minus = txt("\u2212").apply { textSize = 18f; gravity = Gravity.CENTER }
-        val plus = txt("+").apply { textSize = 18f; gravity = Gravity.CENTER }
-        row.addView(value, LinearLayout.LayoutParams(0, dp(34), 1f))
-        row.addView(minus, LinearLayout.LayoutParams(dp(40), dp(34)))
-        row.addView(plus, LinearLayout.LayoutParams(dp(40), dp(34)))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var redo: () -> Unit = {}
+        fun fill() {
+            row.removeAllViews()
+            row.addView(step("Menu font size", { menuSp(prefs).toInt() },
+                { v -> prefs.edit().putInt("mfont", v).apply(); redo() }, 9, 22, 1),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34)))
+        }
         fun mark() {
             row.visibility = if (prefs.getBoolean("msame", true)) View.GONE else View.VISIBLE
-            value.text = "Menu font size  " + menuSp(prefs).toInt()
             sw.invalidate()
         }
-        fun apply() { mark(); refont(root); wKey = ""; refresh() }
-        fun bump(d: Int) { prefs.edit().putInt("mfont", (menuSp(prefs).toInt() + d).coerceIn(9, 22)).apply(); apply() }
+        fun apply() { mark(); twins.toList().forEach { it() }; refont(root); wKey = ""; refresh() }
+        twins.add { mark() }
+        redo = { apply() }
+        fill()
         top.setOnClickListener { prefs.edit().putBoolean("msame", !prefs.getBoolean("msame", true)).apply(); apply() }
-        minus.setOnClickListener { bump(-1) }
-        plus.setOnClickListener { bump(1) }
         box.addView(top, LinearLayout.LayoutParams(dp(280), dp(40)))
-        box.addView(row, LinearLayout.LayoutParams(dp(280), LinearLayout.LayoutParams.WRAP_CONTENT))
+        box.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         mark()
         return box
     }
