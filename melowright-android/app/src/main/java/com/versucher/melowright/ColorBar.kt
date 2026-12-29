@@ -19,8 +19,19 @@ class ColorBar(context: Context, private val name: String) : View(context) {
         set(v) { field = v; invalidate() }
     var onChange: (Float) -> Unit = {}
 
-    private val left get() = 76 * d
+    private val left get() = 10 * d
     private val right get() = width - 10 * d
+
+    private fun labelBase(): Float {
+        p.typeface = tf
+        p.textSize = menuSp(context.orientedPrefs()) * d
+        return 2 * d - p.fontMetrics.ascent
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        val base = labelBase()
+        setMeasuredDimension(MeasureSpec.getSize(w), (base + p.fontMetrics.descent + 24 * d).toInt())
+    }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.action != MotionEvent.ACTION_CANCEL) {
@@ -31,13 +42,11 @@ class ColorBar(context: Context, private val name: String) : View(context) {
     }
 
     override fun onDraw(c: Canvas) {
-        val y = height / 2f
         p.shader = null
         p.style = Paint.Style.FILL
         p.color = 0xFFA4A19D.toInt()
-        p.typeface = tf
-        p.textSize = menuSp(context.orientedPrefs()) * d
-        c.drawText(name, 0f, y + 4 * d, p)
+        c.drawText(name, 0f, labelBase(), p)
+        val y = height - 12 * d
         p.shader = LinearGradient(left, y, right, y, colors, null, Shader.TileMode.CLAMP)
         c.drawRoundRect(left, y - 4 * d, right, y + 4 * d, 4 * d, 4 * d, p)
         p.shader = null
