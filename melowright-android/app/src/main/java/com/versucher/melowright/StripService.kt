@@ -347,7 +347,7 @@ class StripService : Service() {
         val s = android.text.SpannableString(line)
         val from = t.length + 3
         val fl = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        s.setSpan(FaceSpan(face("manrope-medium")), from, s.length, fl)
+        s.setSpan(FaceSpan(songFace(1)), from, s.length, fl)
         s.setSpan(android.text.style.RelativeSizeSpan(0.88f), from, s.length, fl)
         s.setSpan(android.text.style.ForegroundColorSpan((tickFg() and 0x00FFFFFF) or 0xB3000000.toInt()), from, s.length, fl)
         return s
@@ -1969,8 +1969,9 @@ class StripService : Service() {
         val one = prefs.getInt("trows", 2) == 1
         val ph = prefs.getInt("th", 34)
         val th = dp(ph)
-        val z = ph / 36f
-        fun zm(base: Float) = if (ph >= 34) base * z else base * (34f / 36f) + (34 - ph) * 0.01f
+        val bsz = prefs.getInt("tbsize", ph)
+        val z = bsz / 36f
+        fun zm(base: Float) = if (bsz >= 34) base * z else base * (34f / 36f) + (34 - bsz) * 0.01f
         val showText = tickTextOn()
         val left = leftBtns()
         val mid = midBtns()
@@ -1986,10 +1987,11 @@ class StripService : Service() {
         tickSpot.zoom = zm(0.65f)
         tickSearch.zoom = zm(0.65f)
         tickList.zoom = zm(0.65f)
-        tickLyr.textSize = (18f * ph / 34f).coerceIn(9f, 28f)
+        tickLyr.textSize = (18f * bsz / 34f).coerceIn(9f, 28f)
         tbtns.forEach { it.zoom = zm(0.6f) }
         tickText.textSize = fontSize().toFloat(); refont(root)
-        tickGear.textSize = (18f * ph / 34f).coerceIn(9f, 28f)
+        tickText.typeface = songFace(2); tickLineKey = ""
+        tickGear.textSize = (18f * bsz / 34f).coerceIn(9f, 28f)
         tline.removeAllViews(); trow.removeAllViews(); tcol.removeAllViews()
         val mw = LinearLayout.LayoutParams.MATCH_PARENT
         val wc = LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2576,7 +2578,10 @@ class StripService : Service() {
         checkRow(secContent, "Song & artist name", { tickTextOn() }) { flip("ttext", true); again() }
         secContent.addView(stepper("Font size", { fontSize() },
             { v -> prefs.edit().putInt("tfont", v).apply(); again() }, 9, 24, 1), ll(mw, dp(34)))
+        secContent.addView(menuFaceBox("Song font", "sfont", "manrope"), ll(mw, wc).apply { topMargin = dp(8) })
         secContent.addView(text("Buttons").apply { setTextColor(0xFFA4A19D.toInt()) }, ll(mw, dp(30)))
+        secContent.addView(stepper("Button size", { prefs.getInt("tbsize", prefs.getInt("th", 34)) },
+            { v -> prefs.edit().putInt("tbsize", v).apply(); again() }, 24, 56, 2), ll(mw, dp(34)))
         for ((k, n) in listOf("bheart" to "Heart", "bplus" to "Add to playlist", "bshuf" to "Shuffle",
                 "bloop" to "Loop", "bspot" to "Open Spotify")) {
             checkRow(secContent, n, { has(k) }) { flip(k, true); again() }
@@ -2610,6 +2615,7 @@ class StripService : Service() {
             { v -> prefs.edit().putInt("tlyrh", v).apply(); lyrLayout() }, 20, 120, 2), ll(mw, dp(34)))
         secLyr.addView(stepper("Font size", { lyrFont() },
             { v -> prefs.edit().putInt("tlyrfont", v).apply(); lyrLayout() }, 9, 24, 1), ll(mw, dp(34)))
+        secLyr.addView(menuFaceBox("Lyrics font", "lfont", prefs.getString("mface", "manrope") ?: "manrope"), ll(mw, wc).apply { topMargin = dp(8) })
         fun swatches(label: String, key: String, opts: List<Int?>) {
             val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             r.addView(text(label), ll(0, dp(34), 1f))
@@ -2935,6 +2941,14 @@ class StripService : Service() {
         return face("manrope-bold")
     }
 
+    private fun famFace(fam: String, w: Int): android.graphics.Typeface {
+        val tries = when (w) { 2 -> listOf("bold", "medium", "regular"); 1 -> listOf("medium", "regular", "bold"); else -> listOf("regular") }
+        for (t in tries) { val f = faceOr("$fam-$t"); if (f != null) return f }
+        return face("manrope-bold")
+    }
+    private fun songFace(w: Int) = famFace(prefs.getString("sfont", "manrope") ?: "manrope", w)
+    private fun lyrFace() = famFace(prefs.getString("lfont", null) ?: prefs.getString("mface", "manrope") ?: "manrope", 2)
+
     private fun rowFace(medium: Boolean): android.graphics.Typeface = uiFace(if (medium) 1 else 0)
 
     private val roles = java.util.WeakHashMap<TextView, Int>()
@@ -2945,7 +2959,7 @@ class StripService : Service() {
         for (t in listOf("medium", "regular", "bold")) { val f = faceOr("$fam-$t"); if (f != null) return f }
         return face("literata-medium")
     }
-    private fun fontsChanged() { refont(root); refont(panel); refont(wide); fullView?.let { refont(it) }; wKey = ""; refresh() }
+    private fun fontsChanged() { refont(root); refont(panel); refont(wide); fullView?.let { refont(it) }; wKey = ""; tickLineKey = ""; if (::tickText.isInitialized) tickText.typeface = songFace(2); lyrLayout(); refresh() }
 
     private fun face(n: String): android.graphics.Typeface = fontCache.getOrPut(n) {
         try { android.graphics.Typeface.createFromAsset(assets, "fonts/$n.ttf") } catch (e: Exception) { android.graphics.Typeface.DEFAULT }
@@ -3666,7 +3680,7 @@ class StripService : Service() {
             val r = roles[v]
             val oldBold = v.typeface == face("manrope-bold")
             if (r == 10) v.typeface = hdFace() else if (r != null) v.typeface = uiFace(r)
-            if (v === artist || r == 2 || oldBold) {
+            if (!(::tickText.isInitialized && v === tickText) && (v === artist || r == 2 || oldBold)) {
                 val s = v.text.toString()
                 if (s != "\u203A" && s != "\u2212" && s != "+") v.textSize = menuSp(prefs)
             }
@@ -3890,7 +3904,7 @@ class StripService : Service() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
                 includeFontPadding = false
-                asMenu(2)
+                typeface = lyrFace()
             }
             box.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             lyrRows.add(tv)

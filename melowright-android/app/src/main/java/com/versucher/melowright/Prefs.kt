@@ -36,7 +36,8 @@ class OPrefs(private val p: SharedPreferences, private val land: () -> Boolean) 
             "trows", "th", "tgap", "tcenter", "reson", "resh", "restop", "tsnap",
             "ticker", "tbottom", "ttext", "tfont", "bheart", "bplus", "bshuf", "bloop", "bspot", "bsearch", "blist", "blyr",
             "tprog", "tbarh", "tfill",
-            "tlyr", "tlyrn", "tlyrh", "tlyrfont", "tlyrbg", "tlyrfg", "tlyrradius")
+            "tlyr", "tlyrn", "tlyrh", "tlyrfont", "tlyrbg", "tlyrfg", "tlyrradius",
+            "sfont", "lfont", "tbsize")
 
         // Once: landscape starts as a copy of the existing values.
         fun of(p: SharedPreferences, land: () -> Boolean): SharedPreferences {
