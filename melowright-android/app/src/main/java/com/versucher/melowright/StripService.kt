@@ -66,6 +66,15 @@ class StripService : Service() {
     private var fullScroll: android.widget.ScrollView? = null
 
     private var fullStale = false
+    private var fullTab = 0
+    private var smallDns: () -> Unit = {}
+
+    private fun sysPage() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(6), 0, dp(16))
+        addView(utilPage())
+        addView(kdePage(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+    }
 
     fun fullPage(onClose: () -> Unit): View {
         show(false)
@@ -88,7 +97,32 @@ class StripService : Service() {
         v.addView(head)
         val sc = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         sc.addView(tickerSettings(true))
-        v.addView(sc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val sys = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        sys.addView(sysPage())
+        val fullDns = dnsRefresh
+        dnsRefresh = { smallDns(); fullDns() }
+        val pg = Pager(this)
+        pg.addView(sc)
+        pg.addView(sys)
+        val tabs = LinearLayout(this).apply { setPadding(0, dp(2), 0, dp(8)) }
+        val tabViews = listOf("Strip", "System").map { n -> label(14f, Color.WHITE).apply { text = n; gravity = Gravity.CENTER } }
+        tabViews.forEachIndexed { i, t ->
+            t.setOnClickListener { pg.go(i) }
+            tabs.addView(t, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        }
+        pg.onPage = { p ->
+            fullTab = p
+            tabViews.forEachIndexed { i, t ->
+                t.setTextColor(if (i == p) Accent.hover() else 0xFFA4A19D.toInt())
+                t.background = GradientDrawable().apply {
+                    setColor(if (i == p) Accent.soft() else Color.TRANSPARENT)
+                    cornerRadius = dp(8).toFloat()
+                }
+            }
+        }
+        pg.go(fullTab)
+        v.addView(tabs)
+        v.addView(pg, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         fullView = v
         fullScroll = sc
         fullStale = false
@@ -97,6 +131,7 @@ class StripService : Service() {
 
     // The small window took over the sync hooks meanwhile: rebuild the full page.
     fun fullResume() {
+        dnsRefresh()
         if (!fullStale) return
         fullStale = false
         fullScroll?.let { it.removeAllViews(); it.addView(tickerSettings(true)) }
@@ -106,6 +141,7 @@ class StripService : Service() {
         if (v !== fullView) return
         fullView = null
         fullScroll = null
+        dnsRefresh = smallDns
         pageScroll?.let { it.removeAllViews(); it.addView(tickerSettings()) }
     }
 
@@ -2694,7 +2730,9 @@ class StripService : Service() {
         var cur: String? = null
         while (ev.hasNextEvent()) {
             ev.getNextEvent(e)
-            if (e.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) cur = e.packageName
+            // Full screen settings are in front: keep the app used before them.
+            if (e.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND &&
+                !(fullView != null && e.packageName == packageName)) cur = e.packageName
         }
         return if (cur == null || cur == packageName || cur == home || cur == "com.android.systemui") null else cur
     }
@@ -3270,10 +3308,8 @@ class StripService : Service() {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
         }
-        val sysBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        sysBox.addView(utilPage())
-        sysBox.addView(kdePage(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        sysBox.setPadding(0, dp(6), 0, dp(16))
+        val sysBox = sysPage()
+        smallDns = dnsRefresh
         kv.addView(sysBox)
         kdeScroll = kv
         setScroll = kv
@@ -3643,11 +3679,26 @@ class StripService : Service() {
             setPadding(dp(8), dp(4), dp(8), dp(8))
             background = GradientDrawable().apply { setColor(0xFF1A1D22.toInt()); cornerRadius = dp(14).toFloat(); setStroke(dp(1), 0x24F1ECE3) }
         }
-        box.addView(TextView(this).apply {
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(6), dp(4), dp(4)) }
+        val name = TextView(this).apply {
             text = title; textSize = menuSp(prefs); setTextColor(Color.WHITE); asMenu(2)
-            setPadding(dp(4), dp(8), dp(4), dp(6))
-        })
-        box.addView(TextView(this).apply {
+        }
+        val value = TextView(this).apply {
+            textSize = menuSp(prefs); setTextColor(Accent.hover()); gravity = Gravity.END
+            setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val chev = TextView(this).apply { text = "▾"; textSize = 16f; setTextColor(0xFFA4A19D.toInt()); gravity = Gravity.END }
+        head.addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(value, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(chev, LinearLayout.LayoutParams(dp(24), LinearLayout.LayoutParams.WRAP_CONTENT))
+        box.addView(head, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        head.setOnClickListener {
+            val closed = body.visibility == View.GONE
+            body.visibility = if (closed) View.VISIBLE else View.GONE
+            chev.text = if (closed) "▴" else "▾"
+        }
+        body.addView(TextView(this).apply {
             text = "Add font file\u2026"; textSize = menuSp(prefs); setTextColor(Accent.hover()); gravity = Gravity.CENTER; asMenu(1)
             setPadding(dp(8), dp(9), dp(8), dp(9))
             setOnClickListener { startActivity(Intent(this@StripService, FontPick::class.java).putExtra("key", key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -3662,6 +3713,8 @@ class StripService : Service() {
         }
         fun mark() {
             val cur = prefs.getString(key, def) ?: def
+            val sel = names.indexOfFirst { it.first == cur }
+            if (sel >= 0) { value.text = names[sel].second; value.typeface = views[sel].typeface }
             names.forEachIndexed { i, n ->
                 val on = cur == n.first
                 views[i].setTextColor(if (on) Accent.hover() else 0xFFA4A19D.toInt())
@@ -3684,7 +3737,8 @@ class StripService : Service() {
         }
         if (views.size % 2 == 1) rowV!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(8) })
         mark()
-        box.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        body.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        box.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         return box
     }
 
