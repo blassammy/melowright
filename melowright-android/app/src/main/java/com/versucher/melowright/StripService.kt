@@ -2360,11 +2360,11 @@ class StripService : Service() {
         val acHsv = FloatArray(3).also { Color.colorToHSV(Accent.color, it) }
         val acHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val acDot = View(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Accent.color); setStroke(dp(1), 0x24F1ECE3) }
+            background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(Accent.color); setStroke(dp(1), 0x66F1ECE3) }
         }
-        val acMore = text("›").apply { textSize = 22f; gravity = Gravity.CENTER; setTextColor(0xFFA4A19D.toInt()) }
+        val acMore = text("▾").apply { gravity = Gravity.CENTER }
         acHead.addView(text("Accent color"), ll(0, dp(34), 1f))
-        acHead.addView(acDot, ll(dp(18), dp(18)).apply { rightMargin = dp(8) })
+        acHead.addView(acDot, ll(dp(24), dp(24)))
         acHead.addView(acMore, ll(dp(36), dp(34)))
         secLook.addView(acHead)
         val acPicker = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -2394,7 +2394,7 @@ class StripService : Service() {
         acHead.setOnClickListener {
             val closed = acPicker.visibility == View.GONE
             acPicker.visibility = if (closed) View.VISIBLE else View.GONE
-            acMore.rotation = if (closed) 90f else 0f
+            acMore.text = if (closed) "▴" else "▾"
             if (closed) acSync()
         }
         secLook.addView(acPicker)
@@ -2616,39 +2616,57 @@ class StripService : Service() {
         secLyr.addView(stepper("Font size", { lyrFont() },
             { v -> prefs.edit().putInt("tlyrfont", v).apply(); lyrLayout() }, 9, 24, 1), ll(mw, dp(34)))
         secLyr.addView(menuFaceBox("Lyrics font", "lfont", prefs.getString("mface", "manrope") ?: "manrope"), ll(mw, wc).apply { topMargin = dp(8) })
-        fun swatches(label: String, key: String, opts: List<Int?>) {
-            val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            r.addView(text(label), ll(0, dp(34), 1f))
-            val dots = opts.map { c ->
-                TextView(this).apply {
-                    gravity = Gravity.CENTER; textSize = menuSp(prefs); setTextColor(0xFFA4A19D.toInt())
-                    if (c == null) text = "A"
-                }
+        fun lyrColor(label: String, key: String, cur: () -> Int, opacity: Boolean) {
+            val hsv = FloatArray(3)
+            var alpha = 1f
+            var last: Int? = null
+            val sw = View(this)
+            val more = text("\u25BE").apply { gravity = Gravity.CENTER }
+            val pick = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+            val names = if (opacity) listOf("Hue", "Saturation", "Brightness", "Opacity") else listOf("Hue", "Saturation", "Brightness")
+            val bars = names.map { ColorBar(this, it) }
+            fun sync() {
+                val c = cur()
+                if (c != last) { Color.colorToHSV(c, hsv); alpha = Color.alpha(c) / 255f; last = c }
+                sw.background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(c); setStroke(dp(1), 0x66F1ECE3) }
+                bars[0].value = hsv[0] / 360f
+                bars[1].value = hsv[1]
+                bars[2].value = hsv[2]
+                bars[0].colors = IntArray(7) { Color.HSVToColor(floatArrayOf(it * 60f, 1f, 1f)) }
+                bars[1].colors = intArrayOf(Color.HSVToColor(floatArrayOf(hsv[0], 0f, hsv[2])),
+                    Color.HSVToColor(floatArrayOf(hsv[0], 1f, hsv[2])))
+                bars[2].colors = intArrayOf(Color.BLACK, Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], 1f)))
+                if (opacity) { bars[3].value = alpha; bars[3].colors = intArrayOf(Color.TRANSPARENT, Color.HSVToColor(hsv)) }
             }
-            fun mark() {
-                dots.forEachIndexed { i, t ->
-                    val c = opts[i]
-                    val sel = if (c == null) !prefs.contains(key) else (prefs.contains(key) && prefs.getInt(key, 0) == c)
-                    t.background = GradientDrawable().apply {
-                        setShape(GradientDrawable.OVAL)
-                        setColor(c ?: 0xFF23272F.toInt())
-                        setStroke(dp(if (sel) 2 else 1), if (sel) Accent.hover() else 0x24F1ECE3)
-                    }
+            bars.forEachIndexed { i, bar ->
+                bar.onChange = { v ->
+                    if (i == 0) hsv[0] = v * 359.9f else if (i < 3) hsv[i] = v else alpha = v
+                    if (i < 3 && alpha == 0f) alpha = 1f
+                    val c = Color.HSVToColor(Math.round(alpha * 255), hsv)
+                    last = c
+                    prefs.edit().putInt(key, c).apply()
+                    sync(); lyrLayout()
                 }
+                pick.addView(bar, ll(mw, dp(30)))
             }
-            dots.forEachIndexed { i, t ->
-                t.setOnClickListener {
-                    val c = opts[i]
-                    if (c == null) prefs.edit().remove(key).apply() else prefs.edit().putInt(key, c).apply()
-                    mark(); lyrLayout()
-                }
-                r.addView(t, ll(dp(24), dp(24)).apply { leftMargin = dp(4) })
+            val reset = text("Reset to default").apply { textSize = menuSp(prefs); setTextColor(0xFFA4A19D.toInt()) }
+            reset.setOnClickListener { prefs.edit().remove(key).apply(); last = null; sync(); lyrLayout() }
+            pick.addView(reset, ll(mw, dp(30)))
+            val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            head.addView(text(label), ll(0, dp(34), 1f))
+            head.addView(sw, ll(dp(24), dp(24)))
+            head.addView(more, ll(dp(36), dp(34)))
+            head.setOnClickListener {
+                val closed = pick.visibility == View.GONE
+                pick.visibility = if (closed) View.VISIBLE else View.GONE
+                more.text = if (closed) "\u25B4" else "\u25BE"
             }
-            mark(); syncs.add { mark() }
-            secLyr.addView(r, ll(mw, dp(34)))
+            sync(); syncs.add { sync() }
+            secLyr.addView(head)
+            secLyr.addView(pick)
         }
-        swatches("Background color", "tlyrbg", listOf(null, 0xE60B0C0E.toInt(), Accent.alpha(0xE6), 0xE6F1ECE3.toInt(), 0x00000000))
-        swatches("Text color", "tlyrfg", listOf(null, 0xFFF1ECE3.toInt(), 0xFF111111.toInt(), Accent.hover(), 0xFF1DB954.toInt()))
+        lyrColor("Background color", "tlyrbg", { lyrBg() }, true)
+        lyrColor("Text color", "tlyrfg", { lyrFg() }, false)
         secLyr.addView(stepper("Corner radius", { prefs.getInt("tlyrradius", prefs.getInt("tradius", 15)) },
             { v -> prefs.edit().putInt("tlyrradius", v).apply(); lyrLayout() }, 0, 20, 1), ll(mw, dp(34)))
 

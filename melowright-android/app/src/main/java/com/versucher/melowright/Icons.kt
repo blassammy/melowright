@@ -98,6 +98,11 @@ class IconView(context: Context, private var kind: String) : View(context) {
         c.save()
         c.translate((width - 24 * s) / 2, (height - 24 * s) / 2)
         c.scale(s, s)
+        val t = (SystemClock.uptimeMillis() % 900) / 900f
+        if (loading) {
+            val k = 1f + 0.18f * Math.sin(Math.PI * minOf(1f, t * 2f)).toFloat()
+            c.scale(k, k, 12f, 12f)
+        }
         when (kind) {
             "note" -> {
                 p.style = Paint.Style.FILL
@@ -241,17 +246,18 @@ class IconView(context: Context, private var kind: String) : View(context) {
                 c.drawRect(13f, 5f, 16f, 19f, p); c.drawRect(18f, 5f, 21f, 19f, p)
             }
         }
-        c.restore()
         if (loading) {
-            val r = side * 0.42f
-            val x = width / 2f
-            val y = height / 2f
+            c.save()
+            c.scale(1f + 0.4f * t, 1f + 0.4f * t, 12f, 12f)
             p.style = Paint.Style.STROKE
-            p.color = 0xFF1DB954.toInt()
-            p.strokeWidth = side * 0.05f
-            c.drawArc(RectF(x - r, y - r, x + r, y + r), (SystemClock.uptimeMillis() / 3 % 360).toFloat(), 90f, false, p)
+            p.color = color
+            p.alpha = (170 * (1f - t)).toInt()
+            c.drawPath(heartPath(), p)
+            p.color = color
+            c.restore()
             postInvalidateOnAnimation()
         }
+        c.restore()
     }
 }
 
