@@ -13,9 +13,14 @@ import java.net.Socket
 import kotlin.concurrent.thread
 
 object Reserve {
+    // Measured by StripService while "Auto height" is on: height in px, and true for the top edge.
+    @Volatile var auto: Pair<Int, Boolean>? = null
+
     fun send(prefs: SharedPreferences, done: (Boolean) -> Unit) {
-        val h = if (prefs.getBoolean("reson", false)) prefs.getInt("resh", 300) else 0
-        val pos = if (prefs.getBoolean("restop", false)) "TOP" else "BOTTOM"
+        val on = prefs.getBoolean("reson", false)
+        val a = if (on && prefs.getBoolean("resauto", false)) auto else null
+        val h = if (!on) 0 else a?.first ?: prefs.getInt("resh", 300)
+        val pos = if (a?.second ?: prefs.getBoolean("restop", false)) "TOP" else "BOTTOM"
         thread {
             val ok = try {
                 Socket().use { s ->

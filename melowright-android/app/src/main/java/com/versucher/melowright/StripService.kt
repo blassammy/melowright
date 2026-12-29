@@ -163,6 +163,37 @@ class StripService : Service() {
     private var cellGap = 0
     private var snapY = -1
     private var snapHome = 0
+    private var resSeen: Pair<Int, Boolean>? = null
+    private var resLast: Pair<Int, Boolean>? = null
+    private val resLoop: Runnable = object : Runnable {
+        override fun run() { resSync(false); h.postDelayed(this, 700) }
+    }
+
+    // Outer edge of the strip (plus the lyrics box) measured from the nearest screen edge.
+    private fun resMeasure(): Pair<Int, Boolean>? {
+        if (!prefs.getBoolean("reson", false) || !prefs.getBoolean("resauto", false)) return null
+        if (ticker.visibility != View.VISIBLE) return Pair(0, false)
+        if (ticker.busy || ticker.height <= 0) return resSeen
+        val loc = IntArray(2)
+        ticker.getLocationOnScreen(loc)
+        val y = if (snapY >= 0 && Math.abs(loc[1] - snapY) <= 3) snapHome else loc[1]
+        val (top, bot) = lyrSpan(y, y + ticker.height)
+        val sh = screenH()
+        return if ((top + bot) / 2 < sh / 2) Pair(bot, true) else Pair(sh - top, false)
+    }
+
+    // Sends only after two equal readings, so animations do not resize apps repeatedly.
+    private fun resSync(now: Boolean) {
+        if (!::ticker.isInitialized) return
+        val m = resMeasure()
+        val stable = now || m == resSeen
+        resSeen = m
+        if (!stable) return
+        Reserve.auto = m
+        if (m == resLast) return
+        resLast = m
+        if (prefs.getBoolean("reson", false)) Reserve.send(prefs) { }
+    }
     private var tickWasOpen = false
     private var pagerRef: Pager? = null
     private var setScroll: android.widget.ScrollView? = null
@@ -172,6 +203,7 @@ class StripService : Service() {
     private lateinit var tlp: WindowManager.LayoutParams
     private var lyrBox: LinearLayout? = null
     private var lyrEq: EqBars? = null
+    private var lyrGap: View? = null
     private lateinit var llp: WindowManager.LayoutParams
     private var lyrAdded = false
     private val lyrRows = ArrayList<TextView>()
@@ -963,12 +995,7 @@ class StripService : Service() {
         val panelH = dp(372)
         val at = IntArray(2)
         ticker.getLocationOnScreen(at)
-        var blkT = at[1]
-        var blkB = at[1] + ticker.height
-        if (prefs.getBoolean("tlyr", false)) {
-            val lyh = lyrHeight()
-            if (blkT - lyh >= 0) blkT -= lyh else blkB += lyh
-        }
+        val (blkT, blkB) = lyrSpan(at[1], at[1] + ticker.height)
         val gap = dp(6)
         val roomBelow = screenH() - blkB - gap
         val roomAbove = blkT - gap - dp(24)
@@ -1319,7 +1346,8 @@ class StripService : Service() {
     private fun has(k: String) = prefs.getBoolean(k, true)
 
     private fun fontSize(): Int {
-        val ph = prefs.getInt("th", 34)
+        val base = prefs.getInt("th", 34)
+        val ph = prefs.getInt(if (prefs.getInt("trows", 2) == 1) "thbtn" else "thtext", base)
         return prefs.getInt("tfont", Math.round(13f * ph / 34f).coerceIn(9, 22))
     }
 
@@ -1398,12 +1426,7 @@ class StripService : Service() {
         val panelH = dp(372)
         val tkT = at[1]
         val tkB = at[1] + ticker.height
-        var blkT = tkT
-        var blkB = tkB
-        if (prefs.getBoolean("tlyr", false)) {
-            val lyh = lyrHeight()
-            if (tkT - lyh >= 0) blkT = tkT - lyh else blkB = tkB + lyh
-        }
+        val (blkT, blkB) = lyrSpan(tkT, tkB)
         val gap = dp(6)
         val roomBelow = screenH() - blkB - gap
         val roomAbove = blkT - gap - dp(24)
@@ -1969,8 +1992,11 @@ class StripService : Service() {
     private fun layoutTicker() {
         val one = prefs.getInt("trows", 2) == 1
         val ph = prefs.getInt("th", 34)
-        val th = dp(ph)
-        val bsz = prefs.getInt("tbsize", ph)
+        val btnH = prefs.getInt("thbtn", ph)
+        val textH = if (one) btnH else prefs.getInt("thtext", ph)
+        val th = dp(btnH)
+        val low = minOf(textH, btnH) < 28
+        val bsz = prefs.getInt("tbsize", btnH)
         val z = bsz / 36f
         fun zm(base: Float) = if (bsz >= 34) base * z else base * (34f / 36f) + (34 - bsz) * 0.01f
         val showText = tickTextOn()
@@ -2011,15 +2037,30 @@ class StripService : Service() {
             if (showText) {
                 tickText.setPadding(dp(4), 0, dp(4), 0)
                 textBar(true)
-                tline.addView(tickText, LinearLayout.LayoutParams(0, th, 1f))
+                tline.addView(tickText, LinearLayout.LayoutParams(0, dp(textH), 1f))
                 tcol.addView(tline, LinearLayout.LayoutParams(mw, wc))
             }
             (left + mid + tickGear).forEachIndexed { i, v -> trow.addView(v, cell(if (i == 0) 0 else gap)) }
             tcol.addView(trow, LinearLayout.LayoutParams(mw, wc))
         }
-        val vp = dp(if (ph < 28) 0 else 2)
+        val vp = dp(if (low) 0 else 2)
         tcol.setPadding(dp(12), vp, dp(12), vp)
-        tcol.addView(tickBar, LinearLayout.LayoutParams(mw, dp(if (ph < 28) 8 else 14)))
+        tcol.addView(tickBar, LinearLayout.LayoutParams(mw, dp(if (low) 8 else 14)))
+        lyrGap = null
+        val rows = rowOrder().mapNotNull { k ->
+            when (k) {
+                "title" -> if (!one && showText) tline else null
+                "btn" -> if (one) tline else trow
+                "bar" -> tickBar
+                else -> if (prefs.getBoolean("tlyr", false) && lyrSlot() == 0) View(this).also {
+                    it.layoutParams = LinearLayout.LayoutParams(mw, lyrHeight())
+                    it.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> lyrFollow() }
+                    lyrGap = it
+                } else null
+            }
+        }
+        tcol.removeAllViews()
+        rows.forEach { tcol.addView(it) }
         tbtns.forEach { it.invalidate() }
         tickHeart.invalidate(); tickPlus.invalidate(); tickSpot.invalidate()
         applyTickerWidth()
@@ -2139,6 +2180,8 @@ class StripService : Service() {
         wm.addView(ticker, tlp)
         h.removeCallbacks(lyrLoop)
         h.post(lyrLoop)
+        h.removeCallbacks(resLoop)
+        h.post(resLoop)
         applyLook()
         h.removeCallbacks(lookLoop)
         h.post(lookLoop)
@@ -2487,9 +2530,53 @@ class StripService : Service() {
         // Layout
         secLayout.addView(pills("Rows", listOf("1", "2"),
             { prefs.getInt("trows", 2) - 1 },
-            { i -> prefs.edit().putInt("trows", i + 1).apply(); again() }), ll(mw, dp(34)))
-        secLayout.addView(stepper("Strip height", { prefs.getInt("th", 34) },
-            { v -> prefs.edit().putInt("th", v).apply(); again() }, 16, 64, 2), ll(mw, dp(34)))
+            { i -> prefs.edit().putInt("trows", i + 1).apply(); again(); settingsSync() }), ll(mw, dp(34)))
+        secLayout.addView(stepper("All heights", { prefs.getInt("th", 34) },
+            { v ->
+                prefs.edit().putInt("th", v).remove("thtext").remove("thbtn").putInt("tlyrh", maxOf(20, v)).apply()
+                again(); lyrLayout(); settingsSync()
+            }, 16, 64, 2), ll(mw, dp(34)))
+        secLayout.addView(stepper("Title row height", { prefs.getInt("thtext", prefs.getInt("th", 34)) },
+            { v -> prefs.edit().putInt("thtext", v).apply(); again(); settingsSync() }, 16, 64, 2), ll(mw, dp(34)))
+        secLayout.addView(stepper("Button row height", { prefs.getInt("thbtn", prefs.getInt("th", 34)) },
+            { v -> prefs.edit().putInt("thbtn", v).apply(); again(); settingsSync() }, 16, 64, 2), ll(mw, dp(34)))
+        secLayout.addView(stepper("Lyrics height", { prefs.getInt("tlyrh", 30) },
+            { v -> prefs.edit().putInt("tlyrh", v).apply(); lyrLayout(); settingsSync() }, 20, 120, 2), ll(mw, dp(34)))
+        secLayout.addView(text("Row order").apply { setTextColor(0xFFA4A19D.toInt()) }, ll(mw, dp(30)))
+        val orderBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun orderMark() {
+            orderBox.removeAllViews()
+            val one = prefs.getInt("trows", 2) == 1
+            val keys = rowOrder().filter { !(one && it == "title") }
+            keys.forEachIndexed { i, k ->
+                val name = when (k) {
+                    "lyr" -> "Lyrics"
+                    "title" -> "Title"
+                    "bar" -> "Progress bar"
+                    else -> if (one) "Title + buttons" else "Buttons"
+                }
+                val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                r.addView(text(name), ll(0, dp(34), 1f))
+                for (step in listOf(-1, 1)) {
+                    val j = i + step
+                    r.addView(text(if (step < 0) "▲" else "▼").apply {
+                        gravity = Gravity.CENTER
+                        alpha = if (j in keys.indices) 1f else 0.3f
+                        setOnClickListener {
+                            if (j in keys.indices) {
+                                val l = rowOrder().toMutableList()
+                                java.util.Collections.swap(l, l.indexOf(k), l.indexOf(keys[j]))
+                                prefs.edit().putString("torder", l.joinToString(",")).apply()
+                                again(); lyrFollow(); settingsSync()
+                            }
+                        }
+                    }, ll(dp(38), dp(34)))
+                }
+                orderBox.addView(r, ll(mw, wc))
+            }
+        }
+        orderMark(); syncs.add { orderMark() }
+        secLayout.addView(orderBox, ll(mw, wc))
         secLayout.addView(pills("Width", listOf("Auto", "Manual"),
             { if (prefs.getBoolean(kk("tauto"), true)) 0 else 1 },
             { i ->
@@ -2517,6 +2604,10 @@ class StripService : Service() {
         checkRow(secLayout, "Reserve space", { prefs.getBoolean("reson", false) }) {
             flip("reson", false)
             rsv.second()
+        }
+        checkRow(secLayout, "Auto height (follow strip)", { prefs.getBoolean("resauto", false) }) {
+            flip("resauto", false)
+            resSync(true)
         }
         secLayout.addView(pills("Position", listOf("Top", "Bottom"),
             { if (prefs.getBoolean("restop", false)) 0 else 1 },
@@ -2581,7 +2672,7 @@ class StripService : Service() {
             { v -> prefs.edit().putInt("tfont", v).apply(); again() }, 9, 24, 1), ll(mw, dp(34)))
         secContent.addView(menuFaceBox("Song font", "sfont", "manrope"), ll(mw, wc).apply { topMargin = dp(8) })
         secContent.addView(text("Buttons").apply { setTextColor(0xFFA4A19D.toInt()) }, ll(mw, dp(30)))
-        secContent.addView(stepper("Button size", { prefs.getInt("tbsize", prefs.getInt("th", 34)) },
+        secContent.addView(stepper("Button size", { prefs.getInt("tbsize", prefs.getInt("thbtn", prefs.getInt("th", 34))) },
             { v -> prefs.edit().putInt("tbsize", v).apply(); again() }, 24, 56, 2), ll(mw, dp(34)))
         for ((k, n) in listOf("bheart" to "Heart", "bplus" to "Add to playlist", "bshuf" to "Shuffle",
                 "bloop" to "Loop", "bspot" to "Open Spotify")) {
@@ -2592,7 +2683,7 @@ class StripService : Service() {
         }
 
         // Progress
-        checkRow(secProgress, "Progress bar", { prefs.getBoolean("tprog", false) }) { flip("tprog", false); tickProg() }
+        checkRow(secProgress, "Progress bar", { prefs.getBoolean("tprog", false) }) { flip("tprog", false); again() }
         secProgress.addView(stepper("Bar thickness", { prefs.getInt("tbarh", 3) },
             { v -> prefs.edit().putInt("tbarh", v).apply(); tickProg() }, 2, 12, 1), ll(mw, wc))
         checkRow(secProgress, "Strip as progress", { prefs.getBoolean("tfill", false) }) { flip("tfill", false); applyLook() }
@@ -3856,6 +3947,36 @@ class StripService : Service() {
     private fun lyrFont() = prefs.getInt("tlyrfont", fontSize()).coerceIn(9, 24)
     private fun lyrBg() = if (prefs.contains("tlyrbg")) prefs.getInt("tlyrbg", 0) else tickColor()
     private fun lyrFg() = if (prefs.contains("tlyrfg")) prefs.getInt("tlyrfg", Color.WHITE) else tickFg()
+    private fun rowOrder(): List<String> {
+        val all = listOf("lyr", "title", "btn", "bar")
+        val l = (prefs.getString("torder", null) ?: "").split(",").filter { it in all }.distinct()
+        return l + all.filter { it !in l }
+    }
+
+    // -1: lyrics above the strip, 1: below it, 0: between its rows.
+    private fun lyrSlot(): Int {
+        val one = prefs.getInt("trows", 2) == 1
+        val s = rowOrder().filter {
+            when (it) {
+                "title" -> !one && tickTextOn()
+                "bar" -> prefs.getBoolean("tprog", false)
+                else -> true
+            }
+        }
+        val i = s.indexOf("lyr")
+        return if (i == 0) -1 else if (i == s.size - 1) 1 else 0
+    }
+
+    // Top and bottom of the strip including a lyrics box outside it.
+    private fun lyrSpan(top: Int, bot: Int): Pair<Int, Int> {
+        if (!prefs.getBoolean("tlyr", false)) return Pair(top, bot)
+        val slot = lyrSlot()
+        if (slot == 0) return Pair(top, bot)
+        val lh = lyrHeight()
+        val above = if (slot < 0) top - lh >= 0 else bot + lh > screenH()
+        return if (above) Pair(top - lh, bot) else Pair(top, bot + lh)
+    }
+
     private fun lyrHeight(): Int {
         val need = dp(Math.round(lyrN() * lyrFont() * 1.5f) + 10)
         return maxOf(dp(prefs.getInt("tlyrh", 30)), need)
@@ -3878,6 +3999,7 @@ class StripService : Service() {
         lyrKey = ""
         lyrData = null
         if (!prefs.getBoolean("tlyr", false)) lyrSetState("off")
+        if (::ticker.isInitialized) layoutTicker()
     }
 
     private fun lyrEnsure() {
@@ -3905,6 +4027,10 @@ class StripService : Service() {
     }
 
     private fun lyrLayout() {
+        lyrGap?.let { g ->
+            val p = g.layoutParams
+            if (p != null && p.height != lyrHeight()) { p.height = lyrHeight(); g.layoutParams = p }
+        }
         val box = lyrBox ?: return
         box.removeAllViews()
         lyrRows.clear()
@@ -3943,10 +4069,18 @@ class StripService : Service() {
         val loc = IntArray(2)
         ticker.getLocationOnScreen(loc)
         val lh = lyrHeight()
-        var y = loc[1] - lh
-        if (y < 0) y = loc[1] + th
-        if (llp.x != loc[0] || llp.y != y || llp.width != tw || llp.height != lh) {
-            llp.x = loc[0]; llp.y = y; llp.width = tw; llp.height = lh
+        var x = loc[0]
+        var w = tw
+        val span = lyrSpan(loc[1], loc[1] + th)
+        var y = if (span.first < loc[1]) span.first else loc[1] + th
+        val g = lyrGap
+        if (g != null && g.width > 0) {
+            val at = IntArray(2)
+            g.getLocationOnScreen(at)
+            x = at[0]; y = at[1]; w = g.width
+        }
+        if (llp.x != x || llp.y != y || llp.width != w || llp.height != lh) {
+            llp.x = x; llp.y = y; llp.width = w; llp.height = lh
             try { wm.updateViewLayout(box, llp) } catch (e: Exception) {}
         }
     }
@@ -4048,6 +4182,7 @@ class StripService : Service() {
         try { wm.removeView(root) } catch (e: Exception) {}
         inst = null
         try { wm.removeView(ticker) } catch (e: Exception) {}
+        h.removeCallbacks(resLoop)
         lyrBox?.let { try { wm.removeView(it) } catch (e: Exception) {} }
         super.onDestroy()
         if (quitting) android.os.Process.killProcess(android.os.Process.myPid())
