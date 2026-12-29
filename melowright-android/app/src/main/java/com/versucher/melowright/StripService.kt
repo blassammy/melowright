@@ -80,6 +80,40 @@ class StripService : Service() {
         host.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
+    private fun sysCard(host: LinearLayout, name: String, tint: Long, body: LinearLayout) {
+        body.background = null
+        body.setPadding(dp(4), 0, 0, dp(8))
+        body.visibility = View.GONE
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val bar = View(this).apply {
+            background = GradientDrawable().apply { setColor(tint.toInt()); cornerRadius = dp(3).toFloat() }
+        }
+        val ttl = TextView(this).apply {
+            text = name; textSize = 17f; setTextColor(0xFFF1ECE3.toInt()); gravity = Gravity.CENTER_VERTICAL; asHead()
+        }
+        val chev = TextView(this).apply {
+            text = "\u203A"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(0xFFA4A19D.toInt())
+        }
+        top.addView(bar, LinearLayout.LayoutParams(dp(5), dp(24)).apply { rightMargin = dp(10) })
+        top.addView(ttl, LinearLayout.LayoutParams(0, dp(46), 1f))
+        top.addView(chev, LinearLayout.LayoutParams(dp(28), dp(46)))
+        top.setOnClickListener {
+            val closed = body.visibility == View.GONE
+            body.visibility = if (closed) View.VISIBLE else View.GONE
+            chev.animate().rotation(if (closed) 90f else 0f).setDuration(160).start()
+            arm()
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(10), 0)
+            background = GradientDrawable().apply { setColor(0xFF1A1D22.toInt()); cornerRadius = dp(14).toFloat() }
+        }
+        card.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
+        card.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        host.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8); leftMargin = dp(8); rightMargin = dp(8)
+        })
+    }
+
     private fun sysPage(i: Int) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, dp(6), 0, dp(16))
@@ -87,8 +121,8 @@ class StripService : Service() {
         sysHost[i] = host
         addView(host, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         mountSys(i)
-        addView(utilPage())
-        addView(kdePage(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        sysCard(this, "Network", 0xFFE58A7B, utilPage().apply { removeViewAt(0) })
+        sysCard(this, "KDE", 0xFF9A86D6, kdePage())
     }
 
     fun fullPage(onClose: () -> Unit): View {
