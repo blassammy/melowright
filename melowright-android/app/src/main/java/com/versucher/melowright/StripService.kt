@@ -2427,6 +2427,54 @@ class StripService : Service() {
         glassMark()
         }
 
+        fun hexRow(head: LinearLayout, pick: LinearLayout, cur: () -> Int, set: (Int) -> Unit): () -> Unit {
+            fun hex(c: Int) = String.format(Locale.ROOT, "#%06X", c and 0xFFFFFF)
+            fun parse(t: String): Int? {
+                val x = t.trim().removePrefix("#")
+                return if (x.length == 6 && x.all { Character.digit(it, 16) >= 0 }) x.toInt(16) else null
+            }
+            val code = text("").apply { textSize = menuSp(prefs); setTextColor(0xFFA4A19D.toInt()); setPadding(0, 0, dp(8), 0) }
+            head.addView(code, 1, ll(wc, wc))
+            val input = android.widget.EditText(this).apply {
+                setTextColor(Color.WHITE); setSingleLine(true); textSize = menuSp(prefs); asMenu(2)
+                background = GradientDrawable().apply { setColor(0xFF23272F.toInt()); cornerRadius = dp(10).toFloat(); setStroke(dp(1), 0x24F1ECE3) }
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+                    android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(7))
+                setSelectAllOnFocus(true)
+            }
+            fun sync() {
+                val c = cur()
+                code.text = hex(c)
+                val typed = parse(input.text.toString())
+                if (!input.hasFocus() || (typed != null && typed != (c and 0xFFFFFF))) input.setText(hex(c))
+            }
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) {
+                    val v = parse(e.toString()) ?: return
+                    if (input.hasFocus() && v != (cur() and 0xFFFFFF)) set(v or (0xFF shl 24))
+                }
+            })
+            input.setOnEditorActionListener { _, _, _ ->
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    .hideSoftInputFromWindow(input.windowToken, 0)
+                input.clearFocus()
+                sync()
+                true
+            }
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(text("Hex code").apply { textSize = menuSp(prefs); setTextColor(0xFFA4A19D.toInt()) }, ll(dp(76), wc))
+            row.addView(input, ll(0, wc, 1f))
+            pick.addView(row, 0, ll(mw, wc))
+            sync()
+            twins.add { sync() }
+            return { sync() }
+        }
+
         val hsv = FloatArray(3)
         Color.colorToHSV(tickColor(), hsv)
         hsv[0] = prefs.getFloat("thue", hsv[0])
@@ -2477,6 +2525,11 @@ class StripService : Service() {
         }
         host.addView(acPicker)
         twins.add { acPaint(); acSync() }
+        hexRow(acHead, acPicker, { Accent.color }) { c ->
+            Color.colorToHSV(c, acHsv)
+            Accent.set(this@StripService, c)
+            mirror()
+        }
         }
         fun bgRows(host: LinearLayout) {
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -2526,6 +2579,13 @@ class StripService : Service() {
         }
 
         twins.add { showColor(); sync() }
+        hexRow(head, picker, { tickColor() }) { c ->
+            Color.colorToHSV(c, hsv)
+            if (alpha == 0f) alpha = 1f
+            prefs.edit().putString("ttheme", Looks.CUSTOM).putInt("tcolor", (c and 0xFFFFFF) or (Math.round(alpha * 255) shl 24))
+                .putFloat("thue", hsv[0]).putFloat("tsat", hsv[1]).putFloat("tval", hsv[2]).apply()
+            mirror(); paint()
+        }
         }
         val fh = FloatArray(3)
         Color.colorToHSV(tickFg(), fh)
@@ -2577,6 +2637,13 @@ class StripService : Service() {
             fmore.text = if (closed) "▴" else "▾"
         }
         twins.add { fshow(); fsync() }
+        hexRow(fhead, fpicker, { tickFg() }) { c ->
+            Color.colorToHSV(c, fh)
+            if (!prefs.contains("ticon")) prefs.edit().putInt("ticonkeep", tickIcon()).apply()
+            prefs.edit().putString("ttheme", Looks.CUSTOM).putInt("tfg", c)
+                .putFloat("tfghue", fh[0]).putFloat("tfgsat", fh[1]).putFloat("tfgval", fh[2]).apply()
+            mirror(); tickTint(); refresh()
+        }
         }
         themeRows(secLook); acRows(secLook); bgRows(secLook); fgRows(secLook)
         secMenus.addView(menuFontBox(::stepper, twins))
@@ -2854,6 +2921,12 @@ class StripService : Service() {
                 more.text = if (closed) "\u25B4" else "\u25BE"
             }
             sync(); syncs.add { sync() }; twins.add { sync() }
+            val hx = hexRow(head, pick, cur) { c ->
+                val a = if (opacity && Color.alpha(cur()) > 0) Color.alpha(cur()) else 255
+                prefs.edit().putInt(key, (c and 0xFFFFFF) or (a shl 24)).apply()
+                mirror(); after()
+            }
+            syncs.add { hx() }
             host.addView(head)
             host.addView(pick)
         }
