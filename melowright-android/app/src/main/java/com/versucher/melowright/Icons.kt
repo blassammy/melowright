@@ -57,6 +57,17 @@ class IconView(context: Context, private var kind: String) : View(context) {
     private fun line(c: Canvas, q: Path) { p.style = Paint.Style.STROKE; c.drawPath(q, p) }
     private fun bar(c: Canvas, l: Float, r: Float) { p.style = Paint.Style.FILL; c.drawRect(l, 5f, r, 19f, p) }
 
+    private fun soft(c: Canvas, q: Path) { p.style = Paint.Style.FILL_AND_STROKE; c.drawPath(q, p) }
+
+    private fun loopArrows(c: Canvas) {
+        val q = Path()
+        q.moveTo(4f, 12f); q.lineTo(4f, 10f); q.arcTo(RectF(4f, 7f, 10f, 13f), 180f, 90f); q.lineTo(20f, 7f)
+        q.moveTo(20f, 12f); q.lineTo(20f, 14f); q.arcTo(RectF(14f, 11f, 20f, 17f), 0f, 90f); q.lineTo(4f, 17f)
+        line(c, q)
+        line(c, path(17f, 4f, 20f, 7f, 17f, 10f))
+        line(c, path(7f, 14f, 4f, 17f, 7f, 20f))
+    }
+
     private fun heartPath(): Path {
         val q = Path()
         q.moveTo(12f, 20f)
@@ -80,7 +91,7 @@ class IconView(context: Context, private var kind: String) : View(context) {
             c.drawCircle(width / 2f, height / 2f, side * 0.48f, p)
         }
         p.color = color
-        p.strokeWidth = 2.2f
+        p.strokeWidth = 2f
         p.strokeCap = Paint.Cap.ROUND
         p.strokeJoin = Paint.Join.ROUND
         if (eq) {
@@ -109,13 +120,18 @@ class IconView(context: Context, private var kind: String) : View(context) {
                 c.drawCircle(8.5f, 17f, 3.5f, p)
                 line(c, path(12f, 17f, 12f, 4f, 18f, 7f))
             }
-            "play" -> fill(c, path(7f, 4f, 20f, 12f, 7f, 20f))
-            "pause" -> { bar(c, 6f, 10f); bar(c, 14f, 18f) }
-            "next" -> { fill(c, path(5f, 5f, 15f, 12f, 5f, 19f)); bar(c, 16f, 19f) }
-            "prev" -> { fill(c, path(19f, 5f, 9f, 12f, 19f, 19f)); bar(c, 5f, 8f) }
+            "play" -> soft(c, path(8f, 5.5f, 18.5f, 12f, 8f, 18.5f, 8f, 5.5f))
+            "pause" -> {
+                soft(c, path(7f, 6f, 9.5f, 6f, 9.5f, 18f, 7f, 18f, 7f, 6f))
+                soft(c, path(14.5f, 6f, 17f, 6f, 17f, 18f, 14.5f, 18f, 14.5f, 6f))
+            }
+            "next" -> { soft(c, path(6f, 6.5f, 14.5f, 12f, 6f, 17.5f, 6f, 6.5f)); line(c, path(18f, 6f, 18f, 18f)) }
+            "prev" -> { soft(c, path(18f, 6.5f, 9.5f, 12f, 18f, 17.5f, 18f, 6.5f)); line(c, path(6f, 6f, 6f, 18f)) }
             "shuffle" -> {
-                line(c, path(3f, 7f, 7f, 7f, 16f, 17f, 20f, 17f))
-                line(c, path(3f, 17f, 7f, 17f, 16f, 7f, 20f, 7f))
+                val q = Path()
+                q.moveTo(3f, 7f); q.lineTo(6f, 7f); q.cubicTo(11f, 7f, 13f, 17f, 18f, 17f); q.lineTo(21f, 17f)
+                q.moveTo(3f, 17f); q.lineTo(6f, 17f); q.cubicTo(11f, 17f, 13f, 7f, 18f, 7f); q.lineTo(21f, 7f)
+                line(c, q)
                 line(c, path(18f, 4f, 21f, 7f, 18f, 10f))
                 line(c, path(18f, 14f, 21f, 17f, 18f, 20f))
             }
@@ -126,12 +142,7 @@ class IconView(context: Context, private var kind: String) : View(context) {
                 line(c, path(18f, 19.1f, 21f, 20.8f, 18f, 22.5f))
                 fill(c, path(12f, 0.5f, 13.8f, 4.7f, 18f, 6.5f, 13.8f, 8.3f, 12f, 12.5f, 10.2f, 8.3f, 6f, 6.5f, 10.2f, 4.7f))
             }
-            "loop" -> {
-                line(c, path(4f, 12f, 4f, 9f, 6f, 7f, 19f, 7f))
-                line(c, path(16f, 4f, 19f, 7f, 16f, 10f))
-                line(c, path(20f, 12f, 20f, 15f, 18f, 17f, 5f, 17f))
-                line(c, path(8f, 14f, 5f, 17f, 8f, 20f))
-            }
+            "loop" -> loopArrows(c)
             "heart" -> line(c, heartPath())
             "heartFull" -> fill(c, heartPath())
             "list" -> {
@@ -152,18 +163,12 @@ class IconView(context: Context, private var kind: String) : View(context) {
                 line(c, path(12f, 16f, 12f, 20f))
             }
             "loopOne" -> {
-                line(c, path(4f, 12f, 4f, 9f, 6f, 7f, 19f, 7f))
-                line(c, path(16f, 4f, 19f, 7f, 16f, 10f))
-                line(c, path(20f, 12f, 20f, 15f, 18f, 17f, 5f, 17f))
-                line(c, path(8f, 14f, 5f, 17f, 8f, 20f))
+                loopArrows(c)
                 p.style = Paint.Style.FILL
-                c.drawCircle(19f, 6f, 6.5f, p)
-                p.color = Color.BLACK
-                p.textSize = 10f
+                p.textSize = 8f
                 p.textAlign = Paint.Align.CENTER
                 p.isFakeBoldText = true
-                c.drawText("1", 19f, 9.5f, p)
-                p.color = color
+                c.drawText("1", 12f, 15f, p)
             }
             "mic" -> {
                 p.style = Paint.Style.FILL

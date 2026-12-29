@@ -36,7 +36,7 @@ from .common import (
     _last_path,
     _save_last,
     _load_last)
-from .buttons import ModeButton, DevButton, IconButton
+from .buttons import ModeButton, DevButton, IconButton, PlayButton
 from .geometry import GeometryMixin
 from .player import PlayerMixin
 from .library import LibraryMixin
@@ -198,9 +198,9 @@ class SpotifyBar(GeometryMixin, PlayerMixin, LibraryMixin,
         self.cover.set_no_show_all(True)
         box.pack_start(self.cover, False, False, 0)
 
-        self.prev_btn = self._button("media-skip-backward-symbolic", tr("prev"))
-        self.play_btn = self._button("media-playback-start-symbolic", tr("playpause"))
-        self.next_btn = self._button("media-skip-forward-symbolic", tr("next"))
+        self.prev_btn = PlayButton("prev", tr("prev"))
+        self.play_btn = PlayButton("play", tr("playpause"))
+        self.next_btn = PlayButton("next", tr("next"))
         self.prev_btn.connect("clicked", lambda *_: self._call("Previous"))
         self.play_btn.connect("clicked", lambda *_: self._call("PlayPause"))
         self.next_btn.connect("clicked", lambda *_: self._call("Next"))
@@ -804,10 +804,7 @@ class SpotifyBar(GeometryMixin, PlayerMixin, LibraryMixin,
             self.artist.set_text(new_artist)
             self._refit()
 
-        icon = ("media-playback-pause-symbolic"
-                if state["PlaybackStatus"] == "Playing"
-                else "media-playback-start-symbolic")
-        self.play_btn.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+        self.play_btn.set_kind("pause" if state["PlaybackStatus"] == "Playing" else "play")
         from . import barsize
         barsize.icon(self.play_btn)
         sh = bool(state.get("Shuffle", False))

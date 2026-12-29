@@ -171,6 +171,7 @@ class StripService : Service() {
     private lateinit var tickText: TextView
     private lateinit var tlp: WindowManager.LayoutParams
     private var lyrBox: LinearLayout? = null
+    private var lyrEq: EqBars? = null
     private lateinit var llp: WindowManager.LayoutParams
     private var lyrAdded = false
     private val lyrRows = ArrayList<TextView>()
@@ -3927,6 +3928,8 @@ class StripService : Service() {
             box.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             lyrRows.add(tv)
         }
+        lyrEq = EqBars(this, fg) { ctl()?.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }
+            .also { it.visibility = View.GONE; box.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)) }
         lyrIdx = -2
         lyrFollow()
     }
@@ -3948,8 +3951,15 @@ class StripService : Service() {
         }
     }
 
+    private fun lyrBars(on: Boolean) {
+        lyrRows.forEach { it.visibility = if (on) View.GONE else View.VISIBLE }
+        lyrEq?.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
     private fun lyrFill(anim: Boolean) {
         val d = lyrData ?: return
+        val line = d.lines.getOrNull(lyrIdx)
+        lyrBars(lyrIdx < 0 || line == "" || line == "♪")
         for ((k, tv) in lyrRows.withIndex()) {
             val j = lyrIdx + k
             val s = if (j < 0) (if (k == 0) "♪" else "")
@@ -4013,7 +4023,12 @@ class StripService : Service() {
         }
         if (lyrState == "off" || n % 4 == 0) lyrCheckSong()
         val d = lyrData
-        if (d == null || d.times.isEmpty()) { lyrShow(false); return }
+        if (d == null || d.times.isEmpty()) {
+            val none = lyrState == "none" && lyrKey.isNotEmpty()
+            lyrShow(none)
+            if (none) { lyrBars(true); lyrFollow() }
+            return
+        }
         lyrShow(true)
         val pos = progress().first
         var i = java.util.Arrays.binarySearch(d.times, pos)
