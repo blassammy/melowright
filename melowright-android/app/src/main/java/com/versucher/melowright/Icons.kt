@@ -277,6 +277,8 @@ class Slider(context: Context, private val vertical: Boolean, private val name: 
     var right = ""
         set(v) { if (v != field) { field = v; invalidate() } }
     var onChange: ((Float, Boolean) -> Unit)? = null
+    var seekColor = 0xFF1DB954.toInt()
+        set(v) { if (v != field) { field = v; invalidate() } }
     private val d = resources.displayMetrics.density
     private val pad = 10 * d
 
@@ -302,7 +304,7 @@ class Slider(context: Context, private val vertical: Boolean, private val name: 
         p.textSize = 10 * d
         val seekBar = name.isEmpty()
         val back = if (seekBar) 0xFF444444.toInt() else 0xFF2B2F37.toInt()
-        val green = if (seekBar) 0xFF1DB954.toInt() else Accent.color
+        val green = if (seekBar) seekColor else Accent.color
         val knob = if (seekBar) Color.WHITE else 0xFFF1ECE3.toInt()
         if (vertical) {
             val x = width / 2f

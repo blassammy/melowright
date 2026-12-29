@@ -762,7 +762,8 @@ class StripService : Service() {
         if (!::ticker.isInitialized) return
         val t = look()
         appliedName = lookName()
-        tickBar.fill = t?.bar ?: 0xFF1DB954.toInt()
+        tickBar.fill = if (prefs.contains("tprogfg")) progFg() else t?.bar ?: 0xFF1DB954.toInt()
+        if (::seek.isInitialized) seek.seekColor = seekFg()
         tickBar.track = if (t == null) 0x44FFFFFF else (t.fg and 0x00FFFFFF) or 0x44000000
         tickBar.invalidate()
         tickText.setShadowLayer(if (t == null || t.name == Looks.GLASS) 4f else 0f, 0f, 1f, Color.BLACK)
@@ -808,7 +809,7 @@ class StripService : Service() {
         override fun run() {
             if (!::ticker.isInitialized) return
             val s = ticker.background as? StripShape ?: return
-            if (!prefs.getBoolean("tfill", false)) { s.frac = -1f; s.invalidateSelf(); return }
+            if (!fillOn()) { s.frac = -1f; s.invalidateSelf(); return }
             val (pos, dur) = progress()
             val fr = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
             s.frac = fr
@@ -1251,7 +1252,7 @@ class StripService : Service() {
         h.removeCallbacks(textLoop)
         if (!on) { textClip = null; tickText.background = null; return }
         fun box(c: Int) = android.graphics.drawable.GradientDrawable().apply { setColor(c); cornerRadius = dp(8).toFloat() }
-        val bar = look()?.bar ?: 0xFF1DB954.toInt()
+        val bar = progFg()
         val clip = android.graphics.drawable.ClipDrawable(box((bar and 0x00FFFFFF) or 0x66000000),
             Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL)
         textClip = clip
@@ -1337,19 +1338,29 @@ class StripService : Service() {
     }
 
     private fun tickFg() = look()?.fg ?: prefs.getInt("tfg", Color.WHITE)
+    private fun tickIcon() = if (prefs.contains("ticon")) prefs.getInt("ticon", Color.WHITE) else tickFg()
+    private fun progFg(): Int = if (prefs.contains("tprogfg")) prefs.getInt("tprogfg", 0) else look()?.bar ?: 0xFF1DB954.toInt()
+    private fun seekFg(): Int = if (prefs.contains("tprogfg")) prefs.getInt("tprogfg", 0) else 0xFF1DB954.toInt()
+    private fun paintExtra() {
+        if (::tickBar.isInitialized) { tickBar.fill = progFg(); tickBar.invalidate() }
+        if (::seek.isInitialized) seek.seekColor = seekFg()
+        if (textClip != null) textBar(true)
+        tickTint(); lyrBtnTint(); refresh()
+    }
+    private fun fillOn() = prefs.getBoolean("tfill", false) && !prefs.getBoolean("tprog", false) && prefs.getInt("trows", 2) == 1
     private fun tickTextOn() = prefs.getBoolean("ttext", true)
     private fun offTint(v: View): Int =
-        if (v === tickHeart || v === tickPlus || tbtns.any { it === v }) tickFg() else Color.WHITE
+        if (v === tickHeart || v === tickPlus || tbtns.any { it === v }) tickIcon() else Color.WHITE
 
     private fun tickTint() {
         if (!::tickHeart.isInitialized || !::tickGear.isInitialized) return
-        val fg = tickFg()
+        val fg = tickIcon()
         tickHeart.tint(if (liked) 0xFFFF4D5A.toInt() else fg)
         tickPlus.tint(fg)
         if (::tickSpot.isInitialized) tickSpot.tint(fg)
         tbtns.forEachIndexed { i, v -> if (i in 1..3) v.tint(fg) }
         tickGear.setTextColor(fg)
-        tickText.setTextColor(fg)
+        tickText.setTextColor(tickFg())
     }
 
     private fun stripAction(a: () -> Unit) {
@@ -1381,9 +1392,9 @@ class StripService : Service() {
 
     private fun lyrBtnTint() {
         if (!::tickLyr.isInitialized) return
-        tickLyr.setTextColor(if (prefs.getBoolean("tlyr", false)) Accent.hover() else tickFg())
-        if (::tickSearch.isInitialized) tickSearch.tint(tickFg())
-        if (::tickList.isInitialized) tickList.tint(tickFg())
+        tickLyr.setTextColor(if (prefs.getBoolean("tlyr", false)) Accent.hover() else tickIcon())
+        if (::tickSearch.isInitialized) tickSearch.tint(tickIcon())
+        if (::tickList.isInitialized) tickList.tint(tickIcon())
     }
 
     private fun collapseStrip() {
@@ -2597,7 +2608,7 @@ class StripService : Service() {
         // Layout
         secLayout.addView(pills("Rows", listOf("1", "2"),
             { prefs.getInt("trows", 2) - 1 },
-            { i -> prefs.edit().putInt("trows", i + 1).apply(); again(); settingsSync() }), ll(mw, dp(34)))
+            { i -> prefs.edit().putInt("trows", i + 1).apply(); again(); applyLook(); settingsSync() }), ll(mw, dp(34)))
         secLayout.addView(stepper("All heights", { prefs.getInt("th", 34) },
             { v ->
                 prefs.edit().putInt("th", v).remove("thtext").remove("thbtn").putInt("tlyrh", maxOf(20, v)).apply()
@@ -2784,10 +2795,19 @@ class StripService : Service() {
         }
 
         // Progress
-        checkRow(secProgress, "Progress bar", { prefs.getBoolean("tprog", false) }) { flip("tprog", false); again(); settingsSync() }
+        checkRow(secProgress, "Progress bar", { prefs.getBoolean("tprog", false) }) { flip("tprog", false); if (prefs.getBoolean("tprog", false)) prefs.edit().putBoolean("tfill", false).apply(); again(); applyLook(); settingsSync() }
         secProgress.addView(stepper("Bar thickness", { prefs.getInt("tbarh", 3) },
             { v -> prefs.edit().putInt("tbarh", v).apply(); tickProg() }, 2, 12, 1), ll(mw, wc))
-        checkRow(secProgress, "Strip as progress", { prefs.getBoolean("tfill", false) }) { flip("tfill", false); applyLook() }
+        checkRow(secProgress, "Strip as progress", { fillOn() }) {
+            val on = !fillOn()
+            prefs.edit().putBoolean("tfill", on).apply()
+            if (on) prefs.edit().putBoolean("tprog", false).apply()
+            again(); applyLook(); settingsSync()
+        }
+        val fillRow = secProgress.getChildAt(secProgress.childCount - 1)
+        fun fillShow() { fillRow.visibility = if (prefs.getInt("trows", 2) == 1) View.VISIBLE else View.GONE }
+        fillShow()
+        syncs.add { fillShow() }
 
         // System
         checkRow(secPhone, "Hide Spotify card", { prefs.getBoolean("hidecard", true) }) {
@@ -2808,7 +2828,7 @@ class StripService : Service() {
         secLyr.addView(stepper("Font size", { lyrFont() },
             { v -> prefs.edit().putInt("tlyrfont", v).apply(); lyrLayout() }, 9, 24, 1), ll(mw, dp(34)))
         secLyr.addView(menuFaceBox("Lyrics font", "lfont", prefs.getString("mface", "manrope") ?: "manrope", twins), ll(mw, wc).apply { topMargin = dp(8) })
-        fun lyrColor(host: LinearLayout, label: String, key: String, cur: () -> Int, opacity: Boolean) {
+        fun lyrColor(host: LinearLayout, label: String, key: String, cur: () -> Int, opacity: Boolean, after: () -> Unit = { lyrLayout() }) {
             val hsv = FloatArray(3)
             var alpha = 1f
             var last: Int? = null
@@ -2837,12 +2857,12 @@ class StripService : Service() {
                     val c = Color.HSVToColor(Math.round(alpha * 255), hsv)
                     last = c
                     prefs.edit().putInt(key, c).apply()
-                    mirror(); lyrLayout()
+                    mirror(); after()
                 }
                 pick.addView(bar, ll(mw, dp(30)))
             }
             val reset = text("Reset to default").apply { textSize = menuSp(prefs); setTextColor(0xFFA4A19D.toInt()) }
-            reset.setOnClickListener { prefs.edit().remove(key).apply(); last = null; mirror(); lyrLayout() }
+            reset.setOnClickListener { prefs.edit().remove(key).apply(); last = null; mirror(); after() }
             pick.addView(reset, ll(mw, dp(30)))
             val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             head.addView(text(label), ll(0, dp(34), 1f))
@@ -2859,12 +2879,16 @@ class StripService : Service() {
         }
         lyrColor(secLyr, "Background color", "tlyrbg", { lyrBg() }, true)
         lyrColor(secLyr, "Text color", "tlyrfg", { lyrFg() }, false)
+        lyrColor(secProgress, "Progress bar color", "tprogfg", { progFg() }, false) { paintExtra() }
+        lyrColor(secLook, "Icon color", "ticon", { tickIcon() }, false) { paintExtra() }
         secLyr.addView(stepper("Corner radius", { prefs.getInt("tlyrradius", prefs.getInt("tradius", 15)) },
             { v -> prefs.edit().putInt("tlyrradius", v).apply(); lyrLayout() }, 0, 20, 1), ll(mw, dp(34)))
 
         themeRows(allColors); acRows(allColors); bgRows(allColors); fgRows(allColors)
         lyrColor(allColors, "Lyrics background", "tlyrbg", { lyrBg() }, true)
         lyrColor(allColors, "Lyrics text", "tlyrfg", { lyrFg() }, false)
+        lyrColor(allColors, "Progress bar color", "tprogfg", { progFg() }, false) { paintExtra() }
+        lyrColor(allColors, "Icon color", "ticon", { tickIcon() }, false) { paintExtra() }
         fun gap() = ll(mw, wc).apply { topMargin = dp(8) }
         allFonts.addView(menuFaceBox("Song font", "sfont", "manrope", twins), gap())
         allFonts.addView(stepper("Song font size", { fontSize() },
@@ -3510,7 +3534,7 @@ class StripService : Service() {
         val column = wide
         vol = Slider(this, true, "VOL").apply { onChange = { v, up -> setVolume(v, up) } }
         light = Slider(this, true, "BRT").apply { onChange = { v, up -> setLight(v, up) } }
-        seek = Slider(this, false, "").apply { onChange = { v, up -> seekTo(v, up) } }
+        seek = Slider(this, false, "").apply { seekColor = seekFg(); onChange = { v, up -> seekTo(v, up) } }
         val middle = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         middle.addView(light, LinearLayout.LayoutParams(dp(32), dp(180)))
         middle.addView(column)
