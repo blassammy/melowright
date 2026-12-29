@@ -396,7 +396,7 @@ class StripService : Service() {
         val from = t.length + 3
         val fl = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         s.setSpan(FaceSpan(songFace(1)), from, s.length, fl)
-        s.setSpan(android.text.style.RelativeSizeSpan(0.88f), from, s.length, fl)
+        
         s.setSpan(android.text.style.ForegroundColorSpan((tickFg() and 0x00FFFFFF) or 0xB3000000.toInt()), from, s.length, fl)
         return s
     }
@@ -476,6 +476,7 @@ class StripService : Service() {
         val lk = line + "|" + tickFg()
         if (lk != tickLineKey) { tickLineKey = lk; tickText.text = styledLine(t, a, line); if (::tcol.isInitialized) applyTickerWidth() }
         if (artist.text.toString() != a) artist.text = a
+        if (artist.textSize != title.textSize) artist.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, title.textSize)
         device.tint(if (remoteId != null) green else Color.WHITE)
         bt.tint(if (btOn()) 0xFF2D8CFF.toInt() else 0xFF777777.toInt())
         tickProg()
@@ -2875,6 +2876,25 @@ class StripService : Service() {
         secLyr.addView(stepper("Font size", { lyrFont() },
             { v -> prefs.edit().putInt("tlyrfont", v).apply(); lyrLayout() }, 9, 24, 1), ll(mw, dp(34)))
         secLyr.addView(menuFaceBox("Lyrics font", "lfont", prefs.getString("mface", "manrope") ?: "manrope", twins), ll(mw, wc).apply { topMargin = dp(8) })
+        secLyr.addView(text("Idle text").apply { textSize = menuSp(prefs) }, ll(mw, wc).apply { topMargin = dp(8) })
+        val idleIn = android.widget.EditText(this).apply {
+            setText(prefs.getString("tidle", ""))
+            hint = "Empty = off"
+            setSingleLine(true)
+            textSize = menuSp(prefs)
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFFA4A19D.toInt())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply { setColor(0xFF0E1013.toInt()); cornerRadius = dp(10).toFloat(); setStroke(dp(1), Accent.edge()) }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) { prefs.edit().putString("tidle", e?.toString() ?: "").apply() }
+            })
+        }
+        secLyr.addView(idleIn, ll(mw, wc).apply { topMargin = dp(4) })
+        secLyr.addView(stepper("Show after (min)", { prefs.getInt("tidlemin", 2) },
+            { v -> prefs.edit().putInt("tidlemin", v).apply() }, 1, 60, 1), ll(mw, dp(34)))
         fun lyrColor(host: LinearLayout, label: String, key: String, cur: () -> Int, opacity: Boolean, after: () -> Unit = { lyrLayout() }) {
             val hsv = FloatArray(3)
             var alpha = 1f
@@ -3241,13 +3261,13 @@ class StripService : Service() {
         val fam = prefs.getString("mface", "manrope") ?: "manrope"
         val tries = when (w) { 2 -> listOf("bold", "medium", "regular"); 1 -> listOf("medium", "regular"); else -> listOf("regular") }
         for (t in tries) { val f = faceOr("$fam-$t"); if (f != null) return f }
-        return face("manrope-bold")
+        return face(listOf("manrope-regular", "manrope-medium", "manrope-bold")[w])
     }
 
     private fun famFace(fam: String, w: Int): android.graphics.Typeface {
         val tries = when (w) { 2 -> listOf("bold", "medium", "regular"); 1 -> listOf("medium", "regular", "bold"); else -> listOf("regular") }
         for (t in tries) { val f = faceOr("$fam-$t"); if (f != null) return f }
-        return face("manrope-bold")
+        return face(listOf("manrope-regular", "manrope-medium", "manrope-bold")[w])
     }
     private fun songFace(w: Int) = famFace(prefs.getString("sfont", "manrope") ?: "manrope", w)
     private fun lyrFace() = famFace(prefs.getString("lfont", null) ?: prefs.getString("mface", "manrope") ?: "manrope", 2)
@@ -4020,7 +4040,7 @@ class StripService : Service() {
             setPadding(dp(8), dp(9), dp(8), dp(9))
             setOnClickListener { startActivity(Intent(this@StripService, FontPick::class.java).putExtra("key", key).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         })
-        val names = listOf("manrope" to "Manrope", "literata" to "Literata", "newsreader" to "Newsreader", "sourceserif" to "Source Serif 4", "caslon" to "Libre Caslon Text", "charis" to "Charis SIL", "average" to "Average", "brawler" to "Brawler", "headland" to "Headland One", "petrona" to "Petrona", "dmmono" to "DM Mono") + (java.io.File(filesDir, "fonts").listFiles() ?: emptyArray()).sortedBy { it.name }.map { "file:" + it.name to it.nameWithoutExtension }
+        val names = listOf("manrope" to "Manrope", "literata" to "Literata", "headland" to "Headland One", "dmmono" to "DM Mono", "manufacturing" to "Manufacturing Consent") + (java.io.File(filesDir, "fonts").listFiles() ?: emptyArray()).sortedBy { it.name }.map { "file:" + it.name to it.nameWithoutExtension }
         val views = names.map { n ->
             TextView(this).apply {
                 text = n.second; textSize = menuSp(prefs); gravity = Gravity.CENTER
@@ -4029,7 +4049,7 @@ class StripService : Service() {
             }
         }
         fun mark() {
-            val cur = prefs.getString(key, def) ?: def
+            val cur = prefs.getString(key, def).let { c -> if (names.any { it.first == c }) c else if (names.any { it.first == def }) def else "manrope" } ?: def
             val sel = names.indexOfFirst { it.first == cur }
             if (sel >= 0) { value.text = names[sel].second; value.typeface = views[sel].typeface }
             names.forEachIndexed { i, n ->
@@ -4342,6 +4362,19 @@ class StripService : Service() {
         }.start()
     }
 
+    private var idleSince = 0L
+
+    private fun lyrIdle(msg: String) {
+        lyrEq?.visibility = View.GONE
+        lyrRows.forEachIndexed { k, tv ->
+            val v = if (k == 0) View.VISIBLE else View.GONE
+            if (tv.visibility != v) tv.visibility = v
+        }
+        val first = lyrRows.firstOrNull() ?: return
+        if (first.text.toString() != msg) first.text = msg
+        lyrIdx = -2
+    }
+
     private fun lyrStep(n: Int) {
         val on = prefs.getBoolean("tlyr", false) && ::ticker.isInitialized && tickerOn() &&
             ticker.visibility == View.VISIBLE && remoteId == null
@@ -4351,6 +4384,16 @@ class StripService : Service() {
             return
         }
         if (lyrState == "off" || n % 4 == 0) lyrCheckSong()
+        val idle = prefs.getString("tidle", "")?.trim() ?: ""
+        val clock = SystemClock.elapsedRealtime()
+        if (ctl()?.playbackState?.state == PlaybackState.STATE_PLAYING) idleSince = 0L
+        else if (idleSince == 0L) idleSince = clock
+        if (idle.isNotEmpty() && idleSince != 0L && clock - idleSince >= prefs.getInt("tidlemin", 2) * 60000L) {
+            lyrShow(true)
+            lyrIdle(idle)
+            lyrFollow()
+            return
+        }
         val d = lyrData
         if (d == null || d.times.isEmpty()) {
             val none = lyrState == "none" && lyrKey.isNotEmpty()
