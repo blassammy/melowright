@@ -2547,7 +2547,16 @@ class StripService : Service() {
         fun orderMark() {
             orderBox.removeAllViews()
             val one = prefs.getInt("trows", 2) == 1
-            val keys = rowOrder().filter { !(one && it == "title") }
+            val keys = rowOrder().filter {
+                when (it) {
+                    "lyr" -> prefs.getBoolean("tlyr", false)
+                    "title" -> !one && tickTextOn()
+                    "bar" -> prefs.getBoolean("tprog", false)
+                    else -> true
+                }
+            }
+            val slot = dp(44)
+            val boxes = ArrayList<View>()
             keys.forEachIndexed { i, k ->
                 val name = when (k) {
                     "lyr" -> "Lyrics"
@@ -2555,24 +2564,48 @@ class StripService : Service() {
                     "bar" -> "Progress bar"
                     else -> if (one) "Title + buttons" else "Buttons"
                 }
-                val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-                r.addView(text(name), ll(0, dp(34), 1f))
-                for (step in listOf(-1, 1)) {
-                    val j = i + step
-                    r.addView(text(if (step < 0) "▲" else "▼").apply {
-                        gravity = Gravity.CENTER
-                        alpha = if (j in keys.indices) 1f else 0.3f
-                        setOnClickListener {
-                            if (j in keys.indices) {
-                                val l = rowOrder().toMutableList()
-                                java.util.Collections.swap(l, l.indexOf(k), l.indexOf(keys[j]))
-                                prefs.edit().putString("torder", l.joinToString(",")).apply()
-                                again(); lyrFollow(); settingsSync()
+                val r = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = GradientDrawable().apply {
+                        setColor(0xFF23272F.toInt()); setStroke(dp(1), 0x24F1ECE3); cornerRadius = dp(10).toFloat()
+                    }
+                }
+                val grip = text("≡").apply { textSize = 20f; gravity = Gravity.CENTER }
+                r.addView(grip, ll(dp(48), dp(40)))
+                r.addView(text(name), ll(0, dp(40), 1f))
+                var startY = 0f
+                var dest = i
+                grip.setOnTouchListener { v, e ->
+                    when (e.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            v.parent.requestDisallowInterceptTouchEvent(true)
+                            startY = e.rawY; dest = i; r.elevation = dp(6).toFloat()
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            val dy = (e.rawY - startY).coerceIn((-i * slot).toFloat(), ((keys.size - 1 - i) * slot).toFloat())
+                            r.translationY = dy
+                            dest = i + Math.round(dy / slot)
+                            boxes.forEachIndexed { n, box ->
+                                if (n != i) box.translationY =
+                                    if (n > i && n <= dest) -slot.toFloat() else if (n < i && n >= dest) slot.toFloat() else 0f
                             }
                         }
-                    }, ll(dp(38), dp(34)))
+                        android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                            if (e.actionMasked == android.view.MotionEvent.ACTION_UP && dest != i) {
+                                val l = keys.toMutableList()
+                                l.add(dest, l.removeAt(i))
+                                val next = l.iterator()
+                                val full = rowOrder().joinToString(",") { if (it in keys) next.next() else it }
+                                prefs.edit().putString("torder", full).apply()
+                                again(); lyrFollow()
+                            }
+                            orderBox.post { orderMark() }
+                        }
+                    }
+                    true
                 }
-                orderBox.addView(r, ll(mw, wc))
+                boxes.add(r)
+                orderBox.addView(r, ll(mw, dp(40)).apply { bottomMargin = dp(4) })
             }
         }
         orderMark(); syncs.add { orderMark() }
@@ -2667,7 +2700,7 @@ class StripService : Service() {
             drop.visibility = if (drop.visibility == View.GONE) View.VISIBLE else View.GONE
         }
         syncs.add { smark(); pos.text = place() }
-        checkRow(secContent, "Song & artist name", { tickTextOn() }) { flip("ttext", true); again() }
+        checkRow(secContent, "Song & artist name", { tickTextOn() }) { flip("ttext", true); again(); settingsSync() }
         secContent.addView(stepper("Font size", { fontSize() },
             { v -> prefs.edit().putInt("tfont", v).apply(); again() }, 9, 24, 1), ll(mw, dp(34)))
         secContent.addView(menuFaceBox("Song font", "sfont", "manrope"), ll(mw, wc).apply { topMargin = dp(8) })
@@ -2683,7 +2716,7 @@ class StripService : Service() {
         }
 
         // Progress
-        checkRow(secProgress, "Progress bar", { prefs.getBoolean("tprog", false) }) { flip("tprog", false); again() }
+        checkRow(secProgress, "Progress bar", { prefs.getBoolean("tprog", false) }) { flip("tprog", false); again(); settingsSync() }
         secProgress.addView(stepper("Bar thickness", { prefs.getInt("tbarh", 3) },
             { v -> prefs.edit().putInt("tbarh", v).apply(); tickProg() }, 2, 12, 1), ll(mw, wc))
         checkRow(secProgress, "Strip as progress", { prefs.getBoolean("tfill", false) }) { flip("tfill", false); applyLook() }
@@ -3953,7 +3986,7 @@ class StripService : Service() {
         return l + all.filter { it !in l }
     }
 
-    // -1: lyrics above the strip, 1: below it, 0: between its rows.
+    // -1: lyrics above the strip, 0: inside it (also when last, so it never jumps to the top).
     private fun lyrSlot(): Int {
         val one = prefs.getInt("trows", 2) == 1
         val s = rowOrder().filter {
@@ -3964,7 +3997,7 @@ class StripService : Service() {
             }
         }
         val i = s.indexOf("lyr")
-        return if (i == 0) -1 else if (i == s.size - 1) 1 else 0
+        return if (i == 0) -1 else 0
     }
 
     // Top and bottom of the strip including a lyrics box outside it.
@@ -4000,6 +4033,7 @@ class StripService : Service() {
         lyrData = null
         if (!prefs.getBoolean("tlyr", false)) lyrSetState("off")
         if (::ticker.isInitialized) layoutTicker()
+        settingsSync()
     }
 
     private fun lyrEnsure() {
